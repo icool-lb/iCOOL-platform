@@ -38,7 +38,15 @@ export function retrieve(kb, c) {
   const ref = String((c.observations || {}).refrigerant || "").toUpperCase().replace(/\s/g, "").replace(/^R(134|600)A$/, "R$1a");
   const pt = kb.ptables && kb.ptables.refrigerants && kb.ptables.refrigerants[ref];
   const ptRows = pt ? pt.rows.filter((r) => [-30, -24, -10, 0, 4, 8, 40, 46, 50, 54].includes(r[0])) : null;
-  return { guides, codes, ref: pt ? { name: ref, class: pt.class, oil: pt.oil, rows: ptRows } : null };
+  // field cases: hard recurring faults from technician forums (extra hypotheses, not manufacturer data)
+  const field = (kb.field || []).filter((x) => x.d === dev).map((x) => {
+    let s = 0;
+    if (err && String(x.code || "").toUpperCase().split(/[\/,()\s]+/).some((p) => p && norm(p) === err)) s += 5;
+    if (brand && String(x.b).toLowerCase() === brand) s += 2; else if (x.b === "Generic") s += 0.5;
+    for (const w of words(`${x.symptom_ar} ${x.misleading_ar} ${x.root_cause_ar} ${(x.parts || []).join(" ")}`)) if (text.has(w)) s += 0.5;
+    return { x, s };
+  }).filter((o) => o.s >= 2).sort((a, b) => b.s - a.s).slice(0, 3).map((o) => o.x);
+  return { guides, codes, field, ref: pt ? { name: ref, class: pt.class, oil: pt.oil, rows: ptRows } : null };
 }
 
 // Compact text for the AI prompt.
@@ -54,6 +62,10 @@ export function kbText(ret) {
   if (ret.codes.length) {
     out.push("## أكواد أعطال مطابقة من أرشيف iCOOL");
     for (const x of ret.codes) out.push(`- ${x.b} ${x.c}: ${x.t}. أسباب: ${(x.causes || []).join("، ")}. فحوصات: ${(x.checks || []).join("، ")}. مصدر: ${x.src || "-"}`.slice(0, 600));
+  }
+  if ((ret.field || []).length) {
+    out.push("## حالات ميدانية مشابهة (خبرة معلمين من منتديات الصيانة — ليست بيانات مصنّع؛ استعملها كاحتمالات إضافية وتحقق منها بالقياس)");
+    for (const x of ret.field) out.push(`- [${x.id}] ${x.b}${x.code ? " " + x.code : ""}: العَرَض: ${x.symptom_ar} | يُبدَّل خطأً: ${x.misleading_ar} | السبب الفعلي: ${x.root_cause_ar} | تأكيد: ${(x.how_to_confirm_ar || []).join("؛ ")} | مصادر: ${x.reports}${x.single_source ? " (مصدر واحد)" : ""}`.slice(0, 900));
   }
   if (ret.ref) out.push(`## ${ret.ref.name} (${ret.ref.class}, زيت ${ret.ref.oil}) ضغط تشبع bar(g) [°C, bubble, dew]: ${JSON.stringify(ret.ref.rows)}`);
   return out.join("\n").slice(0, 14000);

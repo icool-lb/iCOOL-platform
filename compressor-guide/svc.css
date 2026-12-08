@@ -289,3 +289,12 @@ textarea{font:inherit;color:inherit;width:100%;padding:10px 12px;border:1.5px so
 .ac-res{text-align:center;padding:18px;border-radius:14px}
 .ac-res.ok{background:var(--ok-soft)}.ac-res.bad{background:var(--bad-soft)}
 .ac-res-n{font-size:2.2rem;font-weight:800;font-family:var(--f-display)}
+/* field cases */
+.fcase{background:var(--surface);border:1px solid var(--line);border-inline-start:4px solid var(--ok);border-radius:10px;padding:10px 12px}
+.fcase summary{cursor:pointer;list-style:none;display:grid;gap:4px}
+.fcase[open]{border-color:var(--blue)}
+.fc-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fc-sym{font-size:.95em}
+.fc-mis,.fc-root{border-radius:8px;padding:8px 10px;margin:8px 0}
+.fc-mis{background:var(--bad-soft)}.fc-mis b{color:var(--bad)}
+.fc-root{background:var(--ok-soft)}.fc-root b{color:var(--ok)}

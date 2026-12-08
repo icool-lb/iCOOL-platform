@@ -397,6 +397,7 @@ function renderResult() {
     ${R.refrigerant_targets && (R.refrigerant_targets.values || []).length ? `<h3 class="sec">الفريون والضغوط المناسبة ${R.refrigerant_targets.refrigerant ? `<span class="pill ref">${esc(R.refrigerant_targets.refrigerant)}</span>` : ""}</h3><div class="specs" style="margin:0">${R.refrigerant_targets.values.map((v) => `<div class="spec"><span>${esc(v.label)}</span><b>${esc(v.value)}</b></div>`).join("")}</div>${R.refrigerant_targets.notes ? `<div class="stat" style="margin-top:6px">${esc(R.refrigerant_targets.notes)}</div>` : ""}` : ""}
     ${(R.post_checks || []).length ? `<h3 class="sec">بعد التصليح</h3>${checklist("post", R.post_checks)}` : ""}
     ${(R.related_guides || []).filter(guide).length ? `<h3 class="sec">من مكتبة iCOOL</h3><div class="glinks">${R.related_guides.filter(guide).map((id) => `<button class="btn ghost sm" type="button" data-guide="${esc(id)}">${esc(guide(id).title_ar)}</button>`).join("")}</div>` : ""}
+    ${(() => { const fc = similarField(CUR.input, R); return fc.length ? `<h3 class="sec">حالات ميدانية مشابهة</h3><div class="stat" style="margin-bottom:6px">أعطال متكررة من خبرة المعلمين: افحصها قبل تبديل القطعة.</div><div class="list">${fc.map((x) => fieldCard(x)).join("")}</div>` : ""; })()}
     ${R.archive_note ? `<div class="note"><b>أرشيف المنصة:</b> ${esc(R.archive_note)}</div>` : ""}
     ${srcs.length ? `<h3 class="sec">المصادر</h3><ol class="src">${srcs.map((s) => `<li>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a>` : esc(s.title)} <span class="stat">${esc(s.type || "")}</span></li>`).join("")}</ol>` : ""}
     <div id="fb-box"></div>
@@ -501,7 +502,7 @@ async function openCase(id) {
   if (!j || !j.ok || !j.case) return;
   const c = j.case;
   CUR = { id: c.id, result: c.result, research: c.result && c.result.research, log: Array.isArray(c.steps_log) ? c.steps_log : [], status: c.status, actual_cause: c.actual_cause,
-    input: { device: c.device, brand: c.brand, model: c.model } };
+    input: { device: c.device, brand: c.brand, model: c.model, error_code: c.error_code, description: c.description } };
   setTab("diag");
   if (!c.result || !c.result.steps) { resumeCase(c.id); return; }
   renderResult();
@@ -511,12 +512,12 @@ async function openCase(id) {
 let LIBF = { dev: "", q: "", sec: "guides" };
 function renderLib() {
   const el = $("#tab-lib"); if (!KB) { el.innerHTML = '<div class="busy">جارِ التحميل…</div>'; loadKB().then(renderLib); return; }
-  const secs = [["guides", "الإجراءات والأدلة"], ["models", "الموديلات والمواصفات"], ["pt", "الفريون والضغوط"], ["codes", "أكواد الأعطال"], ["manuals", "الكتيبات Manuals"]];
+  const secs = [["guides", "الإجراءات والأدلة"], ["models", "الموديلات والمواصفات"], ["pt", "الفريون والضغوط"], ["codes", "أكواد الأعطال"], ["field", "حالات ميدانية"], ["manuals", "الكتيبات Manuals"]];
   el.innerHTML = `<h2 class="tab-h">مكتبة iCOOL الفنية</h2>
    <div class="seg">${secs.map(([k, t]) => `<button type="button" class="seg-b" data-sec="${k}" aria-pressed="${LIBF.sec === k}">${t}</button>`).join("")}</div>
    <div id="lib-body"></div>`;
   $$("[data-sec]", el).forEach((b) => b.addEventListener("click", () => { LIBF.sec = b.dataset.sec; renderLib(); }));
-  ({ guides: libGuides, models: libModels, pt: libPT, codes: libCodes, manuals: libManuals })[LIBF.sec || "guides"]();
+  ({ guides: libGuides, models: libModels, pt: libPT, codes: libCodes, field: libField, manuals: libManuals })[LIBF.sec || "guides"]();
 }
 function devChips() {
   return `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-ldev="" aria-pressed="${!LIBF.dev}">الكل</button>${Object.entries(DEVICES).map(([k, v]) => `<button type="button" class="chip" data-ldev="${k}" aria-pressed="${LIBF.dev === k}">${v.ar}</button>`).join("")}<button type="button" class="chip" data-ldev="general" aria-pressed="${LIBF.dev === "general"}">عام</button></div>`;
@@ -579,6 +580,45 @@ function libPT() {
   const sh = () => { const p = num("sh-p"), t = num("sh-t"); const ts = satT(rows, p, true); $("#sh-out").innerHTML = isFinite(p) && isFinite(t) && ts != null ? `<span dir="ltr">${(t - ts).toFixed(1)} K</span> <small class="stat">(التشبع <span dir="ltr">${ts.toFixed(1)} °C</span>)</small>` : "—"; };
   const sc = () => { const p = num("sc-p"), t = num("sc-t"); const ts = satT(rows, p, false); $("#sc-out").innerHTML = isFinite(p) && isFinite(t) && ts != null ? `<span dir="ltr">${(ts - t).toFixed(1)} K</span> <small class="stat">(التكثيف <span dir="ltr">${ts.toFixed(1)} °C</span>)</small>` : "—"; };
   ["sh-p", "sh-t"].forEach((id) => $("#" + id).addEventListener("input", sh)); ["sc-p", "sc-t"].forEach((id) => $("#" + id).addEventListener("input", sc));
+}
+/* field cases (hard recurring faults from technician forums) */
+function fieldCard(x, k) {
+  return `<details class="fcase"><summary><span class="fc-top"><b>${esc(x.b)}</b>${x.code ? `<span class="pill mono" dir="ltr">${esc(x.code)}</span>` : ""}<span class="spill ${x.single_source ? "mute" : "ok"}">${x.single_source ? "مصدر واحد" : esc(x.reports) + " مصادر"}</span></span><span class="fc-sym">${esc(x.symptom_ar)}</span></summary>
+    ${x.models ? `<div class="stat" dir="ltr" style="text-align:right">${esc(x.models)}</div>` : ""}
+    <div class="fc-mis"><b>ما يُبدَّل خطأً:</b> ${esc(x.misleading_ar)}</div>
+    <div class="fc-root"><b>السبب الفعلي:</b> ${esc(x.root_cause_ar)}</div>
+    ${(x.how_to_confirm_ar || []).length ? `<b>كيف تتأكد قبل التبديل</b><ol class="ev">${x.how_to_confirm_ar.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}
+    ${x.fix_ar ? `<b>الحل</b><p style="margin:4px 0">${esc(x.fix_ar)}</p>` : ""}
+    ${(x.parts || []).length ? `<div class="bar">${x.parts.map((p) => `<span class="pill">${esc(p)}</span>`).join("")}</div>` : ""}
+    ${(x.sources || []).length ? `<ol class="src">${x.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a></li>`).join("")}</ol>` : ""}
+    ${k != null ? `<button class="btn sm" type="button" data-diag-field="${k}" style="margin-top:8px">شخّص حالة مشابهة</button>` : ""}</details>`;
+}
+function libField() {
+  const body = $("#lib-body"); const q = normA(LIBF.q);
+  const dev = ["ac", "washer", "fridge", "coldroom"].includes(LIBF.dev) ? LIBF.dev : "";
+  const list = (KB.field || []).filter((x) => (!dev || x.d === dev) && (!q || normA([x.b, x.code, x.models, x.symptom_ar, x.root_cause_ar, x.misleading_ar, (x.parts || []).join(" ")].join(" ")).includes(q)));
+  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-fdev="" aria-pressed="${!dev}">الكل</button>${["fridge", "washer", "ac"].map((k) => `<button type="button" class="chip" data-fdev="${k}" aria-pressed="${dev === k}">${DEVICES[k].ar}</button>`).join("")}</div>
+   <div class="msg info" style="margin-bottom:10px">أعطال صعبة ومتكررة جمعناها من منتديات الصيانة: ما يبدّله المعلمون خطأً عادة، والسبب الفعلي، وكيف تتأكد قبل التبديل. هي خبرة ميدانية وليست بيانات المصنّع.</div>
+   <input id="lib-q" class="lib-q" type="search" placeholder="ابحث: الشركة، الكود، العَرَض… مثال: Samsung، OE، جليد" value="${esc(LIBF.q)}">
+   <div class="stat" style="margin:6px 0">${list.length} حالة</div>
+   <div class="list">${list.map((x, k) => fieldCard(x, k)).join("") || '<div class="stat">لا توجد نتائج.</div>'}</div>`;
+  $$("[data-fdev]", body).forEach((b) => b.addEventListener("click", () => { LIBF.dev = b.dataset.fdev; libField(); }));
+  const qi = $("#lib-q"); qi.addEventListener("input", () => { LIBF.q = qi.value; const pos = qi.selectionStart; libField(); const nn = $("#lib-q"); nn.focus(); nn.setSelectionRange(pos, pos); });
+  $$("[data-diag-field]", body).forEach((b) => b.addEventListener("click", () => { const x = list[+b.dataset.diagField]; CUR = null; F.device = x.d; F.brand = x.b === "Generic" ? "" : x.b; F.series = ""; F.error_code = String(x.code || "").split(/[\/,(]/)[0].trim(); F.symptoms = new Set(); F.description = x.symptom_ar; setTab("diag"); }));
+}
+// field cases similar to the current case (device + code / brand / words)
+function similarField(inp, R) {
+  if (!KB || !inp) return [];
+  const n = (s) => String(s || "").toUpperCase().replace(/[\s\-./_]/g, "");
+  const err = n(inp.error_code), br = String(inp.brand || "").toLowerCase();
+  const W = new Set(String(`${R.headline || ""} ${(R.causes || []).map((c) => c.cause).join(" ")} ${inp.description || ""}`).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3));
+  return (KB.field || []).filter((x) => x.d === inp.device).map((x) => {
+    let s = 0;
+    if (err && String(x.code || "").toUpperCase().split(/[\/,()\s]+/).some((p) => p && n(p) === err)) s += 5;
+    if (br && x.b.toLowerCase() === br) s += 2; else if (x.b === "Generic") s += 0.5;
+    for (const w of String(`${x.symptom_ar} ${x.root_cause_ar} ${(x.parts || []).join(" ")}`).toLowerCase().split(/[^\p{L}\p{N}]+/u)) if (w.length > 3 && W.has(w)) s += 0.5;
+    return { x, s };
+  }).filter((o) => o.s >= 2.5).sort((a, b) => b.s - a.s).slice(0, 3).map((o) => o.x);
 }
 function libCodes() {
   const body = $("#lib-body"); const n = (s) => String(s || "").toUpperCase().replace(/[\s\-./_]/g, ""); const q = n(LIBF.q);
