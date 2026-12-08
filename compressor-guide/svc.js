@@ -597,7 +597,7 @@ function libField() {
   const body = $("#lib-body"); const q = normA(LIBF.q);
   const dev = ["ac", "washer", "fridge", "coldroom"].includes(LIBF.dev) ? LIBF.dev : "";
   const list = (KB.field || []).filter((x) => (!dev || x.d === dev) && (!q || normA([x.b, x.code, x.models, x.symptom_ar, x.root_cause_ar, x.misleading_ar, (x.parts || []).join(" ")].join(" ")).includes(q)));
-  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-fdev="" aria-pressed="${!dev}">الكل</button>${["fridge", "washer", "ac"].map((k) => `<button type="button" class="chip" data-fdev="${k}" aria-pressed="${dev === k}">${DEVICES[k].ar}</button>`).join("")}</div>
+  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-fdev="" aria-pressed="${!dev}">الكل</button>${["fridge", "coldroom", "washer", "ac"].map((k) => `<button type="button" class="chip" data-fdev="${k}" aria-pressed="${dev === k}">${DEVICES[k].ar}</button>`).join("")}</div>
    <div class="msg info" style="margin-bottom:10px">أعطال صعبة ومتكررة جمعناها من منتديات الصيانة: ما يبدّله المعلمون خطأً عادة، والسبب الفعلي، وكيف تتأكد قبل التبديل. هي خبرة ميدانية وليست بيانات المصنّع.</div>
    <input id="lib-q" class="lib-q" type="search" placeholder="ابحث: الشركة، الكود، العَرَض… مثال: Samsung، OE، جليد" value="${esc(LIBF.q)}">
    <div class="stat" style="margin:6px 0">${list.length} حالة</div>
