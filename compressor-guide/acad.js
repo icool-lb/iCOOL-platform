@@ -230,6 +230,9 @@ async function verify() {
   $("#cv-x").addEventListener("click", () => { d.remove(); history.replaceState(null, "", location.pathname); });
 }
 
-window.ACAD = { render: () => { if (VIEW.v === "lesson" && !host().innerHTML) VIEW = { v: "home" }; render(); }, reset: () => { ST = null; VIEW = { v: "home" }; } };
+let KEEP = false;
+window.ACAD = { render: () => { if (VIEW.v === "lesson" && !host().innerHTML && !KEEP) VIEW = { v: "home" }; KEEP = false; render(); }, reset: () => { ST = null; VIEW = { v: "home" }; },
+  // open a lesson from anywhere in the platform (library, field cases, diagnosis result)
+  open: (c, l) => { if (!course(c)) return; VIEW = { v: "lesson", c, l }; KEEP = true; S().setTab("acad"); } };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", verify); else verify();
 })();

@@ -138,6 +138,93 @@ async function loadKB() {
   return KB;
 }
 const guide = (id) => (KB && KB.guides || []).find((g) => g.id === id);
+/* ---------- cross-links between sections (guides ↔ field cases ↔ codes ↔ lessons ↔ models) ---------- */
+let XL = null;
+const XL_STOP = new Set(["العطل", "عطل", "الجهاز", "جهاز", "الفني", "المعلم", "بعد", "قبل", "عند", "على", "الى", "إلى", "التي", "الذي", "هذا", "هذه", "ذلك", "كان", "يكون", "تكون", "عندما", "حتى", "بين", "فقط", "ثم", "مثل", "او", "أو", "غير", "كل", "عدم", "حالة", "الحالة", "السبب", "سبب", "يتم", "دون", "لان", "لأن", "اذا", "إذا", "with", "from", "that", "this", "unit", "the", "and"]);
+const xlWords = (s) => String(s || "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 3 && !XL_STOP.has(w)).map((w) => w.length > 5 && w.startsWith("ال") ? w.slice(2) : w);
+const XL_BSTOP = new Set(["generic", "others", "and", "general", "electric", "per", "model"]);
+const xlBrand = (b) => new Set(String(b || "").toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 1 && !XL_BSTOP.has(t)));
+const xlBrandHit = (a, b) => { const A = xlBrand(a), B = xlBrand(b); for (const t of A) if (B.has(t)) return true; return false; };
+// error-code tokens from free text: "P4 / PC 04", "EC 52 (قديماً F2 / F1)", "E17/F17 في Bosch" → P4, PC04, EC52, F2, F1, E17, F17
+function xlCodes(s) {
+  const out = new Set();
+  String(s || "").split(/[\/,;()|،]|\s(?=[^\x00-\x7F])|(?<=[^\x00-\x7F])\s/).forEach((p) => {
+    const k = p.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (k && k.length <= 5 && /\d/.test(k)) out.add(k);
+  });
+  return out;
+}
+function xlIndex() {
+  if (XL && XL.kb === KB) return XL;
+  const guides = KB.guides || [], df = new Map();
+  // weighted bag of words: title ×3, tags ×2, summary/mistakes ×1
+  const gw = guides.map((g) => { const w = new Map(); const add = (s, k) => xlWords(s).forEach((t) => w.set(t, Math.max(w.get(t) || 0, k)));
+    add(`${g.summary_ar} ${(g.common_mistakes_ar || []).join(" ")}`, 1); add((g.tags_ar || []).join(" "), 2); add(g.title_ar, 3);
+    w.forEach((_, t) => df.set(t, (df.get(t) || 0) + 1)); return w; });
+  const idf = (t) => Math.log(1 + guides.length / (df.get(t) || guides.length));
+  const lessonsByGuide = new Map();
+  (KB.courses || []).forEach((c) => (c.lessons || []).forEach((l) => (l.guide_refs || []).forEach((gid) => { if (!lessonsByGuide.has(gid)) lessonsByGuide.set(gid, []); lessonsByGuide.get(gid).push({ c: c.id, l: l.id, t: l.title_ar, ct: c.title_ar }); })));
+  const field = (KB.field || []).map((x) => { const w = new Map(); xlWords(`${x.symptom_ar} ${x.misleading_ar} ${(x.parts || []).join(" ")}`).forEach((t) => w.set(t, 1)); xlWords(x.root_cause_ar).forEach((t) => w.set(t, 2)); return { x, w, k: xlCodes(x.code) }; });
+  const codes = (KB.codes || []).map((x, i) => ({ x, i, k: xlCodes(x.c) }));
+  XL = { kb: KB, guides, gw, idf, lessonsByGuide, field, codes };
+  return XL;
+}
+const xlScore = (A, B, idf) => { let s = 0; for (const [t, a] of A) { const b = B.get(t); if (b) s += idf(t) * a * b; } return s; };
+// guides most related to a piece of text on the same device (general guides allowed)
+function relGuides(dev, text, n = 2, min = 12) {
+  const X = xlIndex(), W = text instanceof Map ? text : new Map(xlWords(text).map((t) => [t, 1]));
+  return X.guides.map((g, i) => ({ g, s: (g.domain === dev ? 1 : g.domain === "general" ? 0.7 : 0) * xlScore(W, X.gw[i], X.idf) }))
+    .filter((o) => o.s >= min).sort((a, b) => b.s - a.s).slice(0, n).map((o) => o.g);
+}
+function relLessons(guideIds, n = 3) {
+  const X = xlIndex(), seen = new Set(), out = [];
+  (guideIds || []).forEach((id) => (X.lessonsByGuide.get(id) || []).forEach((l) => { if (!seen.has(l.l)) { seen.add(l.l); out.push(l); } }));
+  return out.slice(0, n);
+}
+function relFieldForGuide(g, n = 3, min = 20) {
+  const X = xlIndex(), i = X.guides.indexOf(g); if (i < 0) return [];
+  return X.field.filter((f) => f.x.d === g.domain).map((f) => ({ x: f.x, s: xlScore(f.w, X.gw[i], X.idf) }))
+    .filter((o) => o.s >= min).sort((a, b) => b.s - a.s).slice(0, n).map((o) => o.x);
+}
+// a code and a field case match when they share a code token on the same device, and the brand matches
+// (or the field case is brand-less and the code token is specific, 3+ chars)
+const xlCodeMatch = (fx, fk, cx, ck) => {
+  if (fx.d !== cx.d) return false;
+  let hit = ""; for (const t of fk) if (ck.has(t)) { hit = t; break; }
+  if (!hit) return false;
+  return xlBrandHit(fx.b, cx.b) || (!xlBrand(fx.b).size && hit.length >= 3);
+};
+function relFieldForCode(cx, n = 3) { const X = xlIndex(), ck = xlCodes(cx.c); return X.field.filter((f) => xlCodeMatch(f.x, f.k, cx, ck)).slice(0, n).map((f) => f.x); }
+function relCodesForField(fx, n = 4) { const X = xlIndex(), fk = xlCodes(fx.code); if (!fk.size) return []; return X.codes.filter((c) => xlCodeMatch(fx, fk, c.x, c.k)).slice(0, n).map((c) => c.x); }
+function xlForField(x) {
+  const X = xlIndex(), f = X.field.find((o) => o.x === x); const gs = relGuides(x.d, f ? f.w : `${x.symptom_ar} ${x.root_cause_ar}`);
+  return xlBlock({ guides: gs, lessons: relLessons(gs.map((g) => g.id), 2), codes: relCodesForField(x, 3) });
+}
+function famCodeCount(f) { return (KB.codes || []).filter((c) => c.d === f.d && xlBrandHit(f.b, c.b)).length; }
+function famFieldCount(f) { return (KB.field || []).filter((x) => x.d === f.d && xlBrandHit(f.b, x.b)).length; }
+// one compact "related" block; buttons are handled by bindXL()
+function xlBlock(o) {
+  const g = (o.guides || []).filter(Boolean), l = o.lessons || [], fc = o.field || [], cd = o.codes || [];
+  if (!g.length && !l.length && !fc.length && !cd.length) return "";
+  const row = (t, items) => items.length ? `<div class="xl-row"><span class="stat">${t}</span><div class="bar">${items.join("")}</div></div>` : "";
+  return `<div class="xl"><b>🔗 مرتبط بهذا</b>
+    ${row("📘 أدلة:", g.map((x) => `<button class="btn ghost sm" type="button" data-xguide="${esc(x.id)}">${esc(x.title_ar)}</button>`))}
+    ${row("🎓 دروس:", l.map((x) => `<button class="btn ghost sm" type="button" data-xlesson="${esc(x.c)}|${esc(x.l)}">${esc(x.t)}</button>`))}
+    ${row("🧩 حالات ميدانية:", fc.map((x) => `<button class="btn ghost sm" type="button" data-xfield="${esc(x.id)}">${esc(x.b)}${x.code ? " · " + esc(String(x.code).slice(0, 18)) : ""} — ${esc(String(x.root_cause_ar || "").slice(0, 48))}…</button>`))}
+    ${row("⚠️ أكواد:", cd.map((x) => `<button class="btn ghost sm" type="button" data-xcode="${esc(x.d)}|${esc(x.c)}|${esc(x.b)}"><span class="mono" dir="ltr">${esc(x.c)}</span> ${esc(x.b)} — ${esc(String(x.t || "").slice(0, 40))}</button>`))}
+  </div>`;
+}
+function bindXL(root) {
+  if (!root || root.dataset.xlb) return; root.dataset.xlb = "1";
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-xguide],[data-xlesson],[data-xfield],[data-xcode],[data-xfam]"); if (!b || !root.contains(b)) return;
+    if (b.dataset.xguide) { openGuide(b.dataset.xguide); return; }
+    if (b.dataset.xlesson) { const [c, l] = b.dataset.xlesson.split("|"); I().closeSheet(); if (window.ACAD && window.ACAD.open) window.ACAD.open(c, l); return; }
+    if (b.dataset.xfield) { I().closeSheet(); LIBF = { ...LIBF, sec: "field", dev: "", q: "", fid: b.dataset.xfield }; setTab("lib"); return; }
+    if (b.dataset.xcode) { const [d, c, br] = b.dataset.xcode.split("|"); I().closeSheet(); LIBF = { ...LIBF, sec: "codes", dev: d, q: c, cb: br, fid: "" }; setTab("lib"); return; }
+    if (b.dataset.xfam) { const [d, br, k] = b.dataset.xfam.split("|"); I().closeSheet(); LIBF = { ...LIBF, sec: k, dev: d, q: "", cb: br, fid: "" }; setTab("lib"); }
+  });
+}
 const sub = () => ({ code: I().CODE, device: I().DEV });
 const ERR = { quota: "وصلت للحد اليومي لعمليات الذكاء الاصطناعي. حاول غداً.", denied: "انتهى اشتراكك أو تغيّر الكود. أعد الدخول.", ai_setup: "محرك التشخيص غير مفعّل بعد (مفتاح OpenAI). تواصل مع iCOOL.", ai_busy: "خدمة الذكاء الاصطناعي مشغولة الآن. أعد المحاولة بعد دقيقة.", parse: "لم نتمكن من قراءة رد المهندس. أعد المحاولة.", device: "اختر نوع الجهاز.", server: "خطأ في الخادم. أعد المحاولة." };
 const errTxt = (j) => ERR[j && j.err] || "تعذّر الاتصال. تحقّق من الإنترنت.";
@@ -191,6 +278,7 @@ function familyCard(f) {
     <div class="pills">${pill(f.type)}${pill(f.cap)}${f.inverter === true ? pill("Inverter") : f.inverter === false ? pill("On/Off") : ""}${pill(f.refrigerant)}${pill(f.compressor)}${pill(f.motor)}${(f.features || []).slice(0, 4).map(pill).join("")}</div>
     ${(f.prefixes || []).length ? `<div class="stat">أرقام الموديل تبدأ بـ: <span dir="ltr" class="mono">${esc(f.prefixes.join(" · "))}</span></div>` : ""}
     ${f.notes_ar ? `<p class="fam-note">🛠 ${esc(f.notes_ar)}</p>` : ""}
+    ${(() => { const nc = famCodeCount(f), nf = famFieldCount(f); return nc || nf ? `<div class="bar">${nc ? `<button class="btn ghost sm" type="button" data-xfam="${esc(f.d)}|${esc(f.b)}|codes">⚠️ أكواد أعطال ${esc(f.b)} (${nc})</button>` : ""}${nf ? `<button class="btn ghost sm" type="button" data-xfam="${esc(f.d)}|${esc(f.b)}|field">🧩 حالات ميدانية ${esc(f.b)} (${nf})</button>` : ""}</div>` : ""; })()}
     <div class="bar">${f.manual_url ? `<a class="btn ghost sm" href="${esc(f.manual_url)}" target="_blank" rel="noopener noreferrer">📘 ${esc(f.manual_title || "Manual")}</a>` : ""}${f.src ? `<a class="stat" href="${esc(f.src)}" target="_blank" rel="noopener noreferrer">المصدر ↗</a>` : ""}</div></div>`;
 }
 function renderWizard() {
@@ -397,6 +485,7 @@ function renderResult() {
     ${R.refrigerant_targets && (R.refrigerant_targets.values || []).length ? `<h3 class="sec">الفريون والضغوط المناسبة ${R.refrigerant_targets.refrigerant ? `<span class="pill ref">${esc(R.refrigerant_targets.refrigerant)}</span>` : ""}</h3><div class="specs" style="margin:0">${R.refrigerant_targets.values.map((v) => `<div class="spec"><span>${esc(v.label)}</span><b>${esc(v.value)}</b></div>`).join("")}</div>${R.refrigerant_targets.notes ? `<div class="stat" style="margin-top:6px">${esc(R.refrigerant_targets.notes)}</div>` : ""}` : ""}
     ${(R.post_checks || []).length ? `<h3 class="sec">بعد التصليح</h3>${checklist("post", R.post_checks)}` : ""}
     ${(R.related_guides || []).filter(guide).length ? `<h3 class="sec">من مكتبة iCOOL</h3><div class="glinks">${R.related_guides.filter(guide).map((id) => `<button class="btn ghost sm" type="button" data-guide="${esc(id)}">${esc(guide(id).title_ar)}</button>`).join("")}</div>` : ""}
+    ${(() => { const ls = relLessons((R.related_guides || []).filter(guide), 3); return ls.length ? `<h3 class="sec">تعلّم أكثر في الأكاديمية</h3>${xlBlock({ lessons: ls })}` : ""; })()}
     ${(() => { const fc = similarField(CUR.input, R); return fc.length ? `<h3 class="sec">حالات ميدانية مشابهة</h3><div class="stat" style="margin-bottom:6px">أعطال متكررة من خبرة المعلمين: افحصها قبل تبديل القطعة.</div><div class="list">${fc.map((x) => fieldCard(x)).join("")}</div>` : ""; })()}
     ${R.archive_note ? `<div class="note"><b>أرشيف المنصة:</b> ${esc(R.archive_note)}</div>` : ""}
     ${srcs.length ? `<h3 class="sec">المصادر</h3><ol class="src">${srcs.map((s) => `<li>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a>` : esc(s.title)} <span class="stat">${esc(s.type || "")}</span></li>`).join("")}</ol>` : ""}
@@ -516,7 +605,7 @@ function renderLib() {
   el.innerHTML = `<h2 class="tab-h">مكتبة iCOOL الفنية</h2>
    <div class="seg">${secs.map(([k, t]) => `<button type="button" class="seg-b" data-sec="${k}" aria-pressed="${LIBF.sec === k}">${t}</button>`).join("")}</div>
    <div id="lib-body"></div>`;
-  $$("[data-sec]", el).forEach((b) => b.addEventListener("click", () => { LIBF.sec = b.dataset.sec; renderLib(); }));
+  $$("[data-sec]", el).forEach((b) => b.addEventListener("click", () => { LIBF.sec = b.dataset.sec; LIBF.fid = ""; LIBF.cb = ""; renderLib(); }));
   ({ guides: libGuides, models: libModels, pt: libPT, codes: libCodes, field: libField, manuals: libManuals })[LIBF.sec || "guides"]();
 }
 function devChips() {
@@ -545,6 +634,7 @@ function openGuide(id) {
     ${(g.post_checks || []).length ? `<h3 class="sec">بعد الانتهاء</h3>${checklist("gpost", g.post_checks)}` : ""}
     ${(g.values || []).length ? `<h3 class="sec">قيم مرجعية</h3><div style="overflow-x:auto"><table class="caps-t"><tbody>${g.values.map((v) => `<tr><td>${esc(v.label_ar)}</td><td dir="ltr" style="text-align:left;font-weight:600">${esc(v.value)}</td><td class="stat">${esc(v.note_ar || "")}</td></tr>`).join("")}</tbody></table></div>` : ""}
     ${(g.common_mistakes_ar || []).length ? `<h3 class="sec">أخطاء شائعة</h3><ul class="ev">${g.common_mistakes_ar.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}
+    ${xlBlock({ lessons: relLessons([g.id], 4), field: relFieldForGuide(g) })}
     ${(g.sources || []).length ? `<h3 class="sec">المصادر</h3><ol class="src">${g.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a></li>`).join("")}</ol>` : ""}`);
   if ((g.steps || []).length) makeStepper($("#g-stepper"), g.steps, log, null);
 }
@@ -590,20 +680,26 @@ function fieldCard(x, k) {
     ${(x.how_to_confirm_ar || []).length ? `<b>كيف تتأكد قبل التبديل</b><ol class="ev">${x.how_to_confirm_ar.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}
     ${x.fix_ar ? `<b>الحل</b><p style="margin:4px 0">${esc(x.fix_ar)}</p>` : ""}
     ${(x.parts || []).length ? `<div class="bar">${x.parts.map((p) => `<span class="pill">${esc(p)}</span>`).join("")}</div>` : ""}
+    ${xlForField(x)}
     ${(x.sources || []).length ? `<ol class="src">${x.sources.map((s) => `<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a></li>`).join("")}</ol>` : ""}
     ${k != null ? `<button class="btn sm" type="button" data-diag-field="${k}" style="margin-top:8px">شخّص حالة مشابهة</button>` : ""}</details>`;
 }
 function libField() {
   const body = $("#lib-body"); const q = normA(LIBF.q);
   const dev = ["ac", "washer", "fridge", "coldroom"].includes(LIBF.dev) ? LIBF.dev : "";
-  const list = (KB.field || []).filter((x) => (!dev || x.d === dev) && (!q || normA([x.b, x.code, x.models, x.symptom_ar, x.root_cause_ar, x.misleading_ar, (x.parts || []).join(" ")].join(" ")).includes(q)));
+  const one = LIBF.fid ? (KB.field || []).filter((x) => x.id === LIBF.fid) : [];
+  const cb = one.length ? "" : LIBF.cb || "";
+  const list = one.length ? one : (KB.field || []).filter((x) => (!dev || x.d === dev) && (!cb || xlBrandHit(cb, x.b)) && (!q || normA([x.b, x.code, x.models, x.symptom_ar, x.root_cause_ar, x.misleading_ar, (x.parts || []).join(" ")].join(" ")).includes(q)));
   body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-fdev="" aria-pressed="${!dev}">الكل</button>${["fridge", "coldroom", "washer", "ac"].map((k) => `<button type="button" class="chip" data-fdev="${k}" aria-pressed="${dev === k}">${DEVICES[k].ar}</button>`).join("")}</div>
    <div class="msg info" style="margin-bottom:10px">أعطال صعبة ومتكررة جمعناها من منتديات الصيانة: ما يبدّله المعلمون خطأً عادة، والسبب الفعلي، وكيف تتأكد قبل التبديل. هي خبرة ميدانية وليست بيانات المصنّع.</div>
    <input id="lib-q" class="lib-q" type="search" placeholder="ابحث: الشركة، الكود، العَرَض… مثال: Samsung، OE، جليد" value="${esc(LIBF.q)}">
-   <div class="stat" style="margin:6px 0">${list.length} حالة</div>
+   ${one.length ? `<div class="bar" style="margin:6px 0"><span class="pill">حالة محددة</span><button class="btn ghost sm" type="button" data-fall>عرض كل الحالات</button></div>` : `${cb ? `<div class="bar" style="margin:6px 0"><span class="pill">الشركة: ${esc(cb)}</span><button class="btn ghost sm" type="button" data-fcbclr>× كل الشركات</button></div>` : ""}<div class="stat" style="margin:6px 0">${list.length} حالة</div>`}
    <div class="list">${list.map((x, k) => fieldCard(x, k)).join("") || '<div class="stat">لا توجد نتائج.</div>'}</div>`;
-  $$("[data-fdev]", body).forEach((b) => b.addEventListener("click", () => { LIBF.dev = b.dataset.fdev; libField(); }));
-  const qi = $("#lib-q"); qi.addEventListener("input", () => { LIBF.q = qi.value; const pos = qi.selectionStart; libField(); const nn = $("#lib-q"); nn.focus(); nn.setSelectionRange(pos, pos); });
+  $$("[data-fdev]", body).forEach((b) => b.addEventListener("click", () => { LIBF.dev = b.dataset.fdev; LIBF.fid = ""; libField(); }));
+  const fa = $("[data-fall]", body); if (fa) fa.addEventListener("click", () => { LIBF.fid = ""; libField(); });
+  const fcb = $("[data-fcbclr]", body); if (fcb) fcb.addEventListener("click", () => { LIBF.cb = ""; libField(); });
+  if (one.length) { const d0 = $("details.fcase", body); if (d0) d0.open = true; }
+  const qi = $("#lib-q"); qi.addEventListener("input", () => { LIBF.q = qi.value; LIBF.fid = ""; const pos = qi.selectionStart; libField(); const nn = $("#lib-q"); nn.focus(); nn.setSelectionRange(pos, pos); });
   $$("[data-diag-field]", body).forEach((b) => b.addEventListener("click", () => { const x = list[+b.dataset.diagField]; CUR = null; F.device = x.d; F.brand = x.b === "Generic" ? "" : x.b; F.series = ""; F.error_code = String(x.code || "").split(/[\/,(]/)[0].trim(); F.symptoms = new Set(); F.description = x.symptom_ar; setTab("diag"); }));
 }
 // field cases similar to the current case (device + code / brand / words)
@@ -622,14 +718,19 @@ function similarField(inp, R) {
 }
 function libCodes() {
   const body = $("#lib-body"); const n = (s) => String(s || "").toUpperCase().replace(/[\s\-./_]/g, ""); const q = n(LIBF.q);
-  const dev = ["ac", "washer", "fridge"].includes(LIBF.dev) ? LIBF.dev : "";
-  const list = (KB.codes || []).filter((x) => (!dev || x.d === dev) && (!q || n(x.c).includes(q) || n(x.b).includes(q) || n(x.t).includes(q))).slice(0, 80);
-  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-cdev="" aria-pressed="${!dev}">الكل</button><button type="button" class="chip" data-cdev="fridge" aria-pressed="${dev === "fridge"}">برادات</button><button type="button" class="chip" data-cdev="ac" aria-pressed="${dev === "ac"}">مكيفات</button><button type="button" class="chip" data-cdev="washer" aria-pressed="${dev === "washer"}">غسالات</button></div>
+  const dev = ["ac", "washer", "fridge", "coldroom"].includes(LIBF.dev) ? LIBF.dev : "";
+  const cb = LIBF.cb || "";
+  const list = (KB.codes || []).filter((x) => (!dev || x.d === dev) && (!cb || xlBrandHit(cb, x.b)) && (!q || n(x.c).includes(q) || n(x.b).includes(q) || n(x.t).includes(q))).slice(0, 80);
+  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-cdev="" aria-pressed="${!dev}">الكل</button><button type="button" class="chip" data-cdev="fridge" aria-pressed="${dev === "fridge"}">برادات</button><button type="button" class="chip" data-cdev="ac" aria-pressed="${dev === "ac"}">مكيفات</button><button type="button" class="chip" data-cdev="washer" aria-pressed="${dev === "washer"}">غسالات</button><button type="button" class="chip" data-cdev="coldroom" aria-pressed="${dev === "coldroom"}">غرف تبريد</button></div>
+   ${cb ? `<div class="bar" style="margin-bottom:8px"><span class="pill">الشركة: ${esc(cb)}</span><button class="btn ghost sm" type="button" data-cbclr>× كل الشركات</button></div>` : ""}
    <input id="lib-q" class="lib-q" type="search" placeholder="الكود أو الشركة… مثال: E1، H6، Gree" value="${esc(LIBF.q)}" dir="ltr">
    <div class="list">${list.map((x, k) => `<details class="codebox"><summary><b class="mono">${esc(x.c)}</b> <span class="stat">${esc(x.b)}${x.f ? " · " + esc(String(x.f).slice(0, 60)) : ""}</span><br>${esc(x.t)}</summary>
      ${x.m ? `<p class="stat">${esc(x.m)}</p>` : ""}${(x.causes || []).length ? `<b>الأسباب المحتملة</b><ul class="ev">${x.causes.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}${(x.checks || []).length ? `<b>الفحوصات</b><ol class="ev">${x.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}${(x.parts || []).length ? `<div class="bar">${x.parts.map((p) => `<span class="pill">${esc(p)}</span>`).join("")}</div>` : ""}${x.src ? `<div><a href="${esc(x.src)}" target="_blank" rel="noopener noreferrer">المصدر</a></div>` : ""}
+     ${xlBlock({ field: relFieldForCode(x) })}
      <button class="btn sm" type="button" data-diag-code="${k}" style="margin-top:8px">شخّص هذا العطل</button></details>`).join("") || '<div class="stat">لا توجد نتائج.</div>'}</div>`;
   $$("[data-cdev]", body).forEach((b) => b.addEventListener("click", () => { LIBF.dev = b.dataset.cdev; libCodes(); }));
+  const cbc = $("[data-cbclr]", body); if (cbc) cbc.addEventListener("click", () => { LIBF.cb = ""; libCodes(); });
+  if (q && list.length === 1) { const d0 = $("details.codebox", body); if (d0) d0.open = true; }
   const qi = $("#lib-q"); qi.addEventListener("input", () => { LIBF.q = qi.value; const pos = qi.selectionStart; libCodes(); const nn = $("#lib-q"); nn.focus(); nn.setSelectionRange(pos, pos); });
   $$("[data-diag-code]", body).forEach((b) => b.addEventListener("click", () => { const x = list[+b.dataset.diagCode]; CUR = null; F.device = x.d; F.brand = x.b; F.series = ""; F.error_code = String(x.c).split(/[\/,]/)[0].trim(); F.symptoms = new Set(["error_code"].filter((k) => SYM[x.d][k])); setTab("diag"); }));
 }
@@ -690,6 +791,7 @@ async function init() {
   if (ready) return; ready = true;
   $$(".svc-tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
   await loadKB();
+  ["#tab-lib", "#tab-diag", "#sheet"].forEach((s) => bindXL($(s)));
   let t = "diag"; try { t = localStorage.getItem("icool_tab") || "diag"; } catch (e) {}
   setTab(["diag", "lib", "cmp", "cases", "acad"].includes(t) ? t : "diag");
 }

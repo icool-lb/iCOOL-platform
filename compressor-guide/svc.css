@@ -298,3 +298,8 @@ textarea{font:inherit;color:inherit;width:100%;padding:10px 12px;border:1.5px so
 .fc-mis,.fc-root{border-radius:8px;padding:8px 10px;margin:8px 0}
 .fc-mis{background:var(--bad-soft)}.fc-mis b{color:var(--bad)}
 .fc-root{background:var(--ok-soft)}.fc-root b{color:var(--ok)}
+/* cross-links between sections */
+.xl{margin:10px 0;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;background:var(--sunk)}
+.xl>b{display:block;margin-bottom:6px;font-size:.92rem}
+.xl-row{margin:4px 0}.xl-row>.stat{display:block;margin-bottom:3px}
+.xl .bar{gap:6px;flex-wrap:wrap}.xl .btn{white-space:normal;text-align:right;max-width:100%}
