@@ -217,7 +217,9 @@ function xlBlock(o) {
 function bindXL(root) {
   if (!root || root.dataset.xlb) return; root.dataset.xlb = "1";
   root.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-xguide],[data-xlesson],[data-xfield],[data-xcode],[data-xfam]"); if (!b || !root.contains(b)) return;
+    const b = e.target.closest("[data-xguide],[data-xlesson],[data-xfield],[data-xcode],[data-xfam],[data-xparts],[data-xpart]"); if (!b || !root.contains(b)) return;
+    if (b.dataset.xpart) { if (window.PARTS) window.PARTS.openPart(b.dataset.xpart, { brand: F.brand || "", model: F.model || "" }); return; }
+    if (b.dataset.xparts) { const [d, br] = b.dataset.xparts.split("|"); const mi = document.getElementById("wz-model"); I().closeSheet(); if (window.PARTS) window.PARTS.open(d, br, (mi && mi.value) || ""); LIBF = { ...LIBF, sec: "parts" }; setTab("lib"); return; }
     if (b.dataset.xguide) { openGuide(b.dataset.xguide); return; }
     if (b.dataset.xlesson) { const [c, l] = b.dataset.xlesson.split("|"); I().closeSheet(); if (window.ACAD && window.ACAD.open) window.ACAD.open(c, l); return; }
     if (b.dataset.xfield) { I().closeSheet(); LIBF = { ...LIBF, sec: "field", dev: "", q: "", fid: b.dataset.xfield }; setTab("lib"); return; }
@@ -279,7 +281,7 @@ function familyCard(f) {
     ${(f.prefixes || []).length ? `<div class="stat">أرقام الموديل تبدأ بـ: <span dir="ltr" class="mono">${esc(f.prefixes.join(" · "))}</span></div>` : ""}
     ${f.notes_ar ? `<p class="fam-note">🛠 ${esc(f.notes_ar)}</p>` : ""}
     ${(() => { const nc = famCodeCount(f), nf = famFieldCount(f); return nc || nf ? `<div class="bar">${nc ? `<button class="btn ghost sm" type="button" data-xfam="${esc(f.d)}|${esc(f.b)}|codes">⚠️ أكواد أعطال ${esc(f.b)} (${nc})</button>` : ""}${nf ? `<button class="btn ghost sm" type="button" data-xfam="${esc(f.d)}|${esc(f.b)}|field">🧩 حالات ميدانية ${esc(f.b)} (${nf})</button>` : ""}</div>` : ""; })()}
-    <div class="bar">${f.manual_url ? `<a class="btn ghost sm" href="${esc(f.manual_url)}" target="_blank" rel="noopener noreferrer">📘 ${esc(f.manual_title || "Manual")}</a>` : ""}${f.src ? `<a class="stat" href="${esc(f.src)}" target="_blank" rel="noopener noreferrer">المصدر ↗</a>` : ""}</div></div>`;
+    <div class="bar"><button class="btn ghost sm" type="button" data-xparts="${esc(f.d)}|${esc(f.b)}">🔩 قطع غيار ${esc(f.b)}</button>${f.manual_url ? `<a class="btn ghost sm" href="${esc(f.manual_url)}" target="_blank" rel="noopener noreferrer">📘 ${esc(f.manual_title || "Manual")}</a>` : ""}${f.src ? `<a class="stat" href="${esc(f.src)}" target="_blank" rel="noopener noreferrer">المصدر ↗</a>` : ""}</div></div>`;
 }
 function renderWizard() {
   const el = $("#tab-diag"); const d = F.device;
@@ -481,7 +483,7 @@ function renderResult() {
     ${(R.pre_checks || []).length ? `<h3 class="sec">قبل البدء</h3>${checklist("pre", R.pre_checks)}` : ""}
     <h3 class="sec">خطوات الفحص التفاعلية</h3>
     <div id="stepper"></div>
-    ${(R.parts || []).length ? `<h3 class="sec">القطع المحتملة</h3><div class="parts">${R.parts.map((p) => `<div class="part"><b>${esc(p.name)}</b><span class="stat">${esc(p.note || "")}</span></div>`).join("")}</div>` : ""}
+    ${(R.parts || []).length ? `<h3 class="sec">القطع المحتملة</h3><div class="parts">${R.parts.map((p) => `<div class="part"><b>${esc(p.name)}</b><span class="stat">${esc(p.note || "")}</span></div>`).join("")}</div>${(() => { const ps = window.PARTS ? window.PARTS.partsForNames(F.device, R.parts.map((p) => p.name), 6) : []; return ps.length ? `<div class="bar" style="margin-top:6px">${ps.map((p) => `<button class="btn ghost sm" type="button" data-xpart="${esc(p.id)}">🔩 ${esc(window.PARTS.nm(p))}: الشكل والفحص</button>`).join("")}</div>` : ""; })()}` : ""}
     ${R.refrigerant_targets && (R.refrigerant_targets.values || []).length ? `<h3 class="sec">الفريون والضغوط المناسبة ${R.refrigerant_targets.refrigerant ? `<span class="pill ref">${esc(R.refrigerant_targets.refrigerant)}</span>` : ""}</h3><div class="specs" style="margin:0">${R.refrigerant_targets.values.map((v) => `<div class="spec"><span>${esc(v.label)}</span><b>${esc(v.value)}</b></div>`).join("")}</div>${R.refrigerant_targets.notes ? `<div class="stat" style="margin-top:6px">${esc(R.refrigerant_targets.notes)}</div>` : ""}` : ""}
     ${(R.post_checks || []).length ? `<h3 class="sec">بعد التصليح</h3>${checklist("post", R.post_checks)}` : ""}
     ${(R.related_guides || []).filter(guide).length ? `<h3 class="sec">من مكتبة iCOOL</h3><div class="glinks">${R.related_guides.filter(guide).map((id) => `<button class="btn ghost sm" type="button" data-guide="${esc(id)}">${esc(guide(id).title_ar)}</button>`).join("")}</div>` : ""}
@@ -601,12 +603,12 @@ async function openCase(id) {
 let LIBF = { dev: "", q: "", sec: "guides" };
 function renderLib() {
   const el = $("#tab-lib"); if (!KB) { el.innerHTML = '<div class="busy">جارِ التحميل…</div>'; loadKB().then(renderLib); return; }
-  const secs = [["guides", "الإجراءات والأدلة"], ["models", "الموديلات والمواصفات"], ["pt", "الفريون والضغوط"], ["codes", "أكواد الأعطال"], ["field", "حالات ميدانية"], ["manuals", "الكتيبات Manuals"]];
+  const secs = [["guides", "الإجراءات والأدلة"], ["models", "الموديلات والمواصفات"], ["pt", "الفريون والضغوط"], ["codes", "أكواد الأعطال"], ["field", "حالات ميدانية"], ["parts", "قطع الغيار"], ["manuals", "الكتيبات Manuals"]];
   el.innerHTML = `<h2 class="tab-h">مكتبة iCOOL الفنية</h2>
    <div class="seg">${secs.map(([k, t]) => `<button type="button" class="seg-b" data-sec="${k}" aria-pressed="${LIBF.sec === k}">${t}</button>`).join("")}</div>
    <div id="lib-body"></div>`;
   $$("[data-sec]", el).forEach((b) => b.addEventListener("click", () => { LIBF.sec = b.dataset.sec; LIBF.fid = ""; LIBF.cb = ""; renderLib(); }));
-  ({ guides: libGuides, models: libModels, pt: libPT, codes: libCodes, field: libField, manuals: libManuals })[LIBF.sec || "guides"]();
+  ({ guides: libGuides, models: libModels, pt: libPT, codes: libCodes, field: libField, parts: () => window.PARTS && window.PARTS.lib($("#lib-body")), manuals: libManuals })[LIBF.sec || "guides"]();
 }
 function devChips() {
   return `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-ldev="" aria-pressed="${!LIBF.dev}">الكل</button>${Object.entries(DEVICES).map(([k, v]) => `<button type="button" class="chip" data-ldev="${k}" aria-pressed="${LIBF.dev === k}">${v.ar}</button>`).join("")}<button type="button" class="chip" data-ldev="general" aria-pressed="${LIBF.dev === "general"}">عام</button></div>`;
@@ -795,6 +797,6 @@ async function init() {
   let t = "diag"; try { t = localStorage.getItem("icool_tab") || "diag"; } catch (e) {}
   setTab(["diag", "lib", "cmp", "cases", "acad"].includes(t) ? t : "diag");
 }
-window.SVC = { init, adminCases, openGuide, setTab, makeStepper, loadKB, cbHTML, cbBind, esc, icon, DEVICES, get KB() { return KB; } };
+window.SVC = { init, adminCases, openGuide, famMatch, familyCard, setTab, makeStepper, loadKB, cbHTML, cbBind, esc, icon, DEVICES, get KB() { return KB; } };
 if (window.ICOOL && window.ICOOL.loggedIn) init(); else document.addEventListener("icool:login", init);
 })();

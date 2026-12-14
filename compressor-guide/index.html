@@ -939,7 +939,7 @@ function adminPanel(note){
    ${note?`<div class="msg ${note.c}" style="white-space:pre-line">${esc(note.t)}</div>`:""}
    <div class="switch"><div><b>الدخول للمنصة</b><div class="stat">عند الإيقاف يُطرد كل المشتركين خلال دقائق.</div></div>
      <button class="tog ${M.global?"on":"off"}" type="button" data-a="global">${M.global?"مفعّل":"موقوف للجميع"}</button></div>
-   <div class="bar"><button class="btn warn sm" type="button" id="adm-cases">🧠 الحالات والتعلّم والكتيبات</button></div>
+   <div class="bar"><button class="btn warn sm" type="button" id="adm-cases">🧠 الحالات والتعلّم والكتيبات</button><button class="btn warn sm" type="button" id="adm-photos">📷 صور القطع من المعلمين</button></div>
    ${subsHTML(M)}
    <div class="field"><label for="a-lim">الحد اليومي لقراءة صور البلاكة لكل مشترك</label>
      <div class="bar"><input id="a-lim" type="number" min="0" max="1000" value="${M.limit}" style="max-width:120px"><button class="btn ghost sm" type="button" data-a="limit">حفظ</button></div></div>
@@ -961,6 +961,7 @@ function adminPanel(note){
   </div>`);
   const sh=$("#sheet");
   $("#adm-cases").addEventListener("click",()=>window.SVC&&window.SVC.adminCases());
+  $("#adm-photos").addEventListener("click",()=>window.PARTS&&window.PARTS.adminPhotos());
   $("#a-web").addEventListener("submit",e=>{e.preventDefault();const q=$("#a-wq").value.trim();if(norm(q).length<3)return $("#a-wq").focus();webLookup(q,$("#a-wb").value.trim(),null)});
   $("#a-file").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];e.target.value="";if(f)importFile(f)});
   sh.querySelectorAll(".crow input").forEach(inp=>inp.addEventListener("change",()=>{
@@ -1007,6 +1008,7 @@ function adminPanel(note){
 })();
 </script>
 <script src="svc.js"></script>
+<script src="parts.js"></script>
 <link rel="stylesheet" href="viz/viz.css">
 <script src="viz/core.js"></script>
 <script src="viz/scenes.js" defer></script>

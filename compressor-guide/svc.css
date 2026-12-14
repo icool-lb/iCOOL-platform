@@ -303,3 +303,24 @@ textarea{font:inherit;color:inherit;width:100%;padding:10px 12px;border:1.5px so
 .xl>b{display:block;margin-bottom:6px;font-size:.92rem}
 .xl-row{margin:4px 0}.xl-row>.stat{display:block;margin-bottom:3px}
 .xl .bar{gap:6px;flex-wrap:wrap}.xl .btn{white-space:normal;text-align:right;max-width:100%}
+
+/* spare parts */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.pcard{display:grid;justify-items:center;text-align:center;gap:2px;padding:10px 8px 12px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);position:relative;transition:transform .15s,border-color .2s}
+.pcard:active{transform:scale(.98)}.pcard:hover{border-color:var(--blue)}
+.pcard b{font-size:.9rem;line-height:1.35}.pcard small{font-size:.7rem;color:var(--muted);line-height:1.3}
+.pc-art{width:100%;color:var(--ink)}.pc-art .pa{width:100%;height:auto;max-height:84px}
+.pc-ph{position:absolute;top:6px;inset-inline-start:6px;font-size:.7rem;background:var(--orange-soft);color:var(--orange);border-radius:999px;padding:1px 7px;font-weight:700}
+.part-hero{background:var(--sunk);border-radius:14px;padding:10px;color:var(--ink)}.part-hero .pa{width:100%;max-height:170px}
+.pguide{border:1px dashed var(--blue);background:var(--blue-soft);border-radius:12px;padding:10px 12px;margin:10px 0}.pguide p{margin:4px 0 0}
+.plinks{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.pphotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.pph{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);cursor:pointer}
+.pph img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+.pph figcaption{display:grid;gap:1px;padding:6px 8px;font-size:.75rem}.pph figcaption span{color:var(--muted)}
+.ph-row{align-items:flex-start;gap:10px}.ph-thumb{width:110px;height:110px;object-fit:cover;border-radius:10px;flex:none}
+.ph-row select,.ph-row input{padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--surface);font-size:15px;width:100%}
+#parts-body{min-width:0}#parts-body select,#parts-body input{width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);font-size:16px}
+#parts-body .field{display:grid;gap:4px;min-width:0}#parts-body .field label{font-size:.85rem;color:var(--muted)}
+.plinks .btn{white-space:normal;max-width:100%;text-align:right;line-height:1.4}
+.ph-row{flex-wrap:wrap}.ph-row>div{min-width:200px}
