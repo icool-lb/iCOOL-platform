@@ -43,26 +43,31 @@
     let d = `M${x1},${y1}`; for (let i = 1; i < n * 2; i++) { const t = i / (n * 2), s = i % 2 ? a : -a; d += ` L${(x1 + dx * t + nx * s).toFixed(1)},${(y1 + dy * t + ny * s).toFixed(1)}`; }
     return d + ` L${x2},${y2}`;
   }
-  function fan(p, cx, cy, r, cls) { // axial fan front view
-    const g = G(p, cls || "");
-    C(g, cx, cy, r, "fanring");
+  // rotating sub-group (CSS transform-origin in viewBox units)
+  const rotG = (p, cx, cy, cls) => G(p, cls || "", { style: `transform-origin:${cx}px ${cy}px` });
+  function fan(p, cx, cy, r, cls, spin) { // axial fan front view; spin → blades rotate
+    const g0 = G(p, cls || "");
+    C(g0, cx, cy, r, "fanring");
+    const g = rotG(g0, cx, cy, spin ? "rot" : "");
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2, a2 = a + 0.75, rr = r * 0.82;
       P(g, `M${cx},${cy} Q${(cx + Math.cos(a - 0.35) * rr).toFixed(1)},${(cy + Math.sin(a - 0.35) * rr).toFixed(1)} ${(cx + Math.cos(a + 0.25) * rr).toFixed(1)},${(cy + Math.sin(a + 0.25) * rr).toFixed(1)} Q${(cx + Math.cos(a2) * rr * 0.6).toFixed(1)},${(cy + Math.sin(a2) * rr * 0.6).toFixed(1)} ${cx},${cy}Z`, "blade");
     }
     C(g, cx, cy, r * 0.18, "hub");
-    return g;
+    return g0;
   }
-  function xfan(p, cx, cy, r) { // cross-flow (tangential) fan section
-    const g = G(p, "");
-    C(g, cx, cy, r, "fanring");
+  function xfan(p, cx, cy, r, spin) { // cross-flow (tangential) fan section
+    const g0 = G(p, "");
+    C(g0, cx, cy, r, "fanring");
+    const g = rotG(g0, cx, cy, spin ? "rot rot-x" : "");
     for (let i = 0; i < 16; i++) { const a = (i * Math.PI) / 8; P(g, `M${(cx + Math.cos(a) * r * 0.62).toFixed(1)},${(cy + Math.sin(a) * r * 0.62).toFixed(1)} Q${(cx + Math.cos(a + 0.35) * r * 0.9).toFixed(1)},${(cy + Math.sin(a + 0.35) * r * 0.9).toFixed(1)} ${(cx + Math.cos(a + 0.2) * r * 0.98).toFixed(1)},${(cy + Math.sin(a + 0.2) * r * 0.98).toFixed(1)}`, "ln thin"); }
     C(g, cx, cy, r * 0.22, "hub");
-    return g;
+    return g0;
   }
   // refrigerant / water pipe with optional animated flow beads. st: hot|liq|mix|vap|wat|air
-  function pipe(p, d, st, w) {
-    const g = G(p, "pipe st-" + st + (w ? " w" + w : ""));
+  // x: extra classes — "rev" (flow runs against the path direction), "idle" (no flow), "fillflow" (flow then stops)
+  function pipe(p, d, st, w, x) {
+    const g = G(p, "pipe st-" + st + (w ? " w" + w : "") + (x ? " " + x : ""));
     P(g, d, "pipe-o"); P(g, d, "pipe-i"); P(g, d, "flow");
     return g;
   }
@@ -71,12 +76,36 @@
     P(g, `M${-s},${-s * 0.8} L${s * 0.6},0 L${-s},${s * 0.8}`, "arrp");
     return g;
   }
-  function wavy(p, x, y, len, ang, cls) { // airflow arrow (wavy line + head)
-    const g = G(p, cls || "air", { transform: `translate(${x},${y}) rotate(${ang})` });
+  let _wv = 0;
+  function wavy(p, x, y, len, ang, cls) { // airflow arrow (wavy line + head); inner group drifts along its direction
+    const g0 = G(p, cls || "air", { transform: `translate(${x},${y}) rotate(${ang})` });
+    const g = G(g0, "drift", { style: `animation-delay:-${((_wv++ * 0.53) % 1.8).toFixed(2)}s` });
     let d = "M0,0"; const n = Math.max(2, Math.round(len / 10)); for (let i = 0; i < n; i++) d += ` q${len / n / 4},-4 ${len / n / 2},0 t${len / n / 2},0`;
     P(g, d, "airp"); P(g, `M${len - 6},-5 L${len + 1},0 L${len - 6},5`, "airp");
+    return g0;
+  }
+  // frost layer on an evaporator: mode grow (builds while running) | melt (defrost) | hold (static)
+  function frost(p, x, y, w, h, mode) {
+    const g = G(p, "frostg f-" + mode);
+    R(g, x, y, w, h, 2, "frost");
+    let d = "", row = 0;
+    for (let yy = y + 4; yy < y + h - 1; yy += 7, row++) for (let xx = x + 3 + (row % 2) * 4; xx < x + w - 1; xx += 8) d += `M${xx - 1.8},${yy}h3.6M${xx},${yy - 1.8}v3.6`;
+    P(g, d, "frostx");
     return g;
   }
+  // falling water drops (or flung droplets with negative dy)
+  function drips(p, x, y, dy, n, spread, cls) {
+    const g = G(p, "drips");
+    for (let i = 0; i < n; i++) E(g, x + i * spread, y, 1.7, 2.6, cls || "drip", { style: `--dy:${dy}px;animation-delay:-${(i * 0.47 % 1.4).toFixed(2)}s` });
+    return g;
+  }
+  // running motor/compressor: vibration of the part + pulsing motor glow
+  function running(k, cx, cy, rx, ry, on, noVib) {
+    if (!on) return;
+    if (!noVib) k.classList.add(PX + "vib");
+    E(k, cx, cy, rx, ry, "glow");
+  }
+  const A = (p) => ({ anim: !(p.anim === false || p.anim === "false"), speed: +p.speed || 1 });
 
   /* ---------- the generic interactive scene engine ---------- */
   // o: { vb:[w,h], label, intro, parts(state)->[{id, n, ar, en, b:[x,y], t:[x,y], what, fail, test}], draw(S, state),
@@ -94,7 +123,45 @@
     const chips = mk("div", "chips");
     const info = mk("div", "info"); info.setAttribute("aria-live", "polite");
     const nav = mk("div", "nav");
-    host.append(bar, stage, legend, chips, info, nav);
+    /* ---- live-animation controls: play/pause + speed + status line ---- */
+    const rm = ACV.reduce();
+    const play = mk("div", "play"); play.setAttribute("role", "group"); play.setAttribute("aria-label", "التحكم بالحركة");
+    const bPlay = mk("button", "btn pp"); bPlay.type = "button";
+    const spdG = mk("div", "seg spd"); spdG.setAttribute("role", "group"); spdG.setAttribute("aria-label", "سرعة الحركة");
+    const stat = mk("div", "stat"); stat.setAttribute("aria-live", "polite");
+    const SPD = [[0.5, "½×", "نصف السرعة"], [1, "1×", "السرعة العادية"], [2, "2×", "ضعف السرعة"]];
+    let speed = SPD.reduce((a, q) => (Math.abs(q[0] - (+o.speed || 1)) < Math.abs(a - (+o.speed || 1)) ? q[0] : a), 1);
+    let playing = o.anim !== false && !rm, k = 0;
+    const spdBtns = SPD.map(([v, lab, al]) => {
+      const b = mk("button", "btn", lab); b.type = "button"; b.dir = "ltr"; b.setAttribute("aria-label", al);
+      b.addEventListener("click", () => { speed = v; host.style.setProperty("--acv-sp", String(v)); paintPlay(); if (rm) stepFrame(); else if (!playing) setPlay(true); });
+      spdG.appendChild(b); return [v, b];
+    });
+    const ICON_PLAY = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z" fill="currentColor"/></svg>';
+    const ICON_PAUSE = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 4h3.6v12H5zM11.4 4H15v12h-3.6z" fill="currentColor"/></svg>';
+    const ICON_STEP = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l8 6-8 6zM13 4h3v12h-3z" fill="currentColor"/></svg>';
+    function paintPlay() {
+      if (rm) { bPlay.innerHTML = ICON_STEP; bPlay.setAttribute("aria-label", "خطوة تالية في الحركة"); }
+      else { bPlay.innerHTML = playing ? ICON_PAUSE : ICON_PLAY; bPlay.setAttribute("aria-label", playing ? "إيقاف الحركة مؤقتاً" : "تشغيل الحركة"); bPlay.setAttribute("aria-pressed", playing ? "true" : "false"); }
+      spdBtns.forEach(([v, b]) => b.setAttribute("aria-pressed", v === speed ? "true" : "false"));
+    }
+    function setPlay(v) { playing = v; host.classList.toggle(PX + "paused", !playing); paintPlay(); }
+    function stepFrame() { k++; host.style.setProperty("--acv-k", String(k)); host.classList.toggle(PX + "k1", k % 2 === 1); }
+    bPlay.addEventListener("click", () => { if (rm) stepFrame(); else setPlay(!playing); });
+    play.append(bPlay, spdG, stat);
+    host.style.setProperty("--acv-sp", String(speed));
+    host.classList.toggle(PX + "rm", rm);
+    setPlay(playing);
+    // pause while off-screen; drop the observer once the host leaves the DOM
+    if (host._acvScIO) { try { host._acvScIO.disconnect(); } catch (e) {} }
+    if (typeof IntersectionObserver === "function") {
+      const io = new IntersectionObserver((es) => {
+        if (!host.isConnected) { io.disconnect(); host.classList.add(PX + "off"); return; }
+        es.forEach((e) => host.classList.toggle(PX + "off", !e.isIntersecting));
+      }, { rootMargin: "60px" });
+      io.observe(host); host._acvScIO = io;
+    }
+    host.append(bar, stage, play, legend, chips, info, nav);
     if (o.caption) { const cp = document.createElement("div"); cp.className = "acv-cap"; cp.textContent = o.caption; host.appendChild(cp); }
     let parts = [], walk = [], sel = null, tour = null, svg = null, hiLayer = null, moved = [];
     const focus = Array.isArray(o.focus) ? o.focus.map(String) : null;
@@ -106,7 +173,7 @@
         const grp = mk("div", "seg"); grp.setAttribute("role", "group"); grp.setAttribute("aria-label", ct.label || "");
         ct.items.forEach(([v, lab]) => {
           const b = mk("button", "btn", ACV.esc(lab)); b.type = "button";
-          b.addEventListener("click", () => { if (st[ct.key] === v) return; st[ct.key] = v; sync(); if (ct.redraw) draw(); });
+          b.addEventListener("click", () => { if (st[ct.key] === v && !ct.replay) return; st[ct.key] = v; sync(); if (ct.redraw) draw(); });
           grp.appendChild(b); ctlBtns.push(() => b.setAttribute("aria-pressed", st[ct.key] === v ? "true" : "false"));
         });
         bar.appendChild(grp);
@@ -184,6 +251,7 @@
         if (p.t) { L(lead, p.b[0], p.b[1], p.t[0], p.t[1], "lead", { "data-pid": p.id }); C(lead, p.t[0], p.t[1], 2.2, "leaddot", { "data-pid": p.id }); }
         const g = G(badges, "badge" + (fset.length && !fset.includes(p.id) ? " dim" : ""), { "data-pid": p.id, role: "button", tabindex: "0", "aria-label": `${p.n}. ${p.ar} ${p.en || ""}` });
         C(g, p.b[0], p.b[1], 19, "hit");
+        C(g, p.b[0], p.b[1], 10, "ring");
         C(g, p.b[0], p.b[1], 9.5, "bc");
         T(g, p.b[0], p.b[1] + 4.3, String(p.n), "bn", "middle", false);
       });
@@ -197,11 +265,12 @@
         b.type = "button"; b.dataset.pid = p.id; b.addEventListener("click", () => { stopTour(); select(p.id); }); chips.appendChild(b);
       });
       legend.innerHTML = o.legend ? o.legend(st) : ""; legend.hidden = !o.legend;
+      stat.textContent = o.status ? o.status(st) : ""; stat.hidden = !o.status;
       sync();
       select(known.has(sel) ? sel : fset.length ? fset[0] : null);
     }
     draw();
-    return { st, redraw: draw, select };
+    return { st, redraw: draw, select, play: setPlay };
   }
 
   const LEG = (items) => items.map(([cls, lab]) => `<span class="${PX}lg"><i class="${PX}sw ${PX}st-${cls}"></i>${lab}</span>`).join("");
@@ -226,7 +295,7 @@
      ===================================================================== */
   ACV.register("cycle", {
     title: "دورة التبريد بالانضغاط",
-    params: 'device:"capillary"|"txv"; mode:"basic"|"pressures"; ref:"R410A"|"R32"|"R22"|"R134a"|"R600a"|"R290"|"R404A"...; focus:[part ids: comp,dis,cond,cfan,drier,cap|txv,bulb,evap,efan,suc]; caption',
+    params: 'device:"capillary"|"txv"; mode:"basic"|"pressures"; ref:"R410A"|"R32"|"R22"|"R134a"|"R600a"|"R290"|"R404A"...; focus:[part ids: comp,dis,cond,cfan,drier,cap|txv,bulb,evap,efan,suc]; anim:true|false (live animation, default true); speed:0.5|1|2; caption',
     demo: [{ device: "capillary", mode: "basic", ref: "R600a" }, { device: "txv", mode: "pressures", ref: "R410A" }],
     render(host, p, ctx) {
       const ref = String(p.ref || "R410A");
@@ -239,13 +308,13 @@
       const reduce = ACV.reduce();
       const dev = p.device === "txv" ? "txv" : "capillary";
       scene(host, {
-        vb: [360, 420], label: "رسم دورة التبريد بالانضغاط", focus: arr(p.focus), caption: p.caption,
+        vb: [360, 420], label: "رسم دورة التبريد بالانضغاط", focus: arr(p.focus), caption: p.caption, ...A(p),
+        status: () => "أثناء التشغيل: الكباس يضغط البخار إلى غاز ساخن ← المكثف يطرد الحرارة فيصير سائلاً ← جهاز التمدد يخفض الضغط ← الخليط البارد يغلي في المبخّر ← البخار يرجع للكباس.",
         intro: `دورة تبريد بالانضغاط (${ACV.esc(ref)}): الكباس يضغط البخار، المكثف يطرد الحرارة، جهاز التمدد يخفض الضغط، والمبخّر يمتص الحرارة. اتبع النقاط الملوّنة لترى حالة الغاز في كل مقطع.`,
-        state: { dev, mode: p.mode === "pressures" ? "pressures" : "basic", labels: p.mode === "pressures" || !!p.labels, flow: !reduce },
+        state: { dev, mode: p.mode === "pressures" ? "pressures" : "basic", labels: p.mode === "pressures" || !!p.labels },
         controls: [
           { type: "seg", key: "dev", label: "جهاز التمدد", items: [["capillary", "Capillary"], ["txv", "TXV"]], redraw: true },
           { type: "toggle", key: "labels", label: "الحالة", redraw: true },
-          { type: "toggle", key: "flow", label: "التدفق", cls: "noflow" },
           { type: "seg", key: "mode", label: "العرض", items: [["basic", "مبسّط"], ["pressures", "الضغوط"]], redraw: true },
         ],
         legend: () => STATE_LEG,
@@ -315,7 +384,7 @@
           pipe(cg, "M102,82 A6,6 0 0 0 102,94 H258 A6,6 0 0 1 258,106 H102", "liq");
           // cond fan + hot air
           const cf = S.part("cfan");
-          fan(cf, 180, 24, 17);
+          fan(cf, 180, 24, 17, "", true);
           wavy(b, 128, 38, 26, -90, "air hotair"); wavy(b, 236, 38, 26, -90, "air hotair");
           // discharge line
           pipe(S.part("dis"), "M318,302 V58 H258", "hot");
@@ -349,7 +418,7 @@
           pipe(eg, serp(102, 258, [298, 310, 322, 334], false), "mix");
           pipe(eg, "M102,334 A6,6 0 0 0 102,346 H258", "vap");
           // evap fan + cold air
-          fan(S.part("efan"), 180, 398, 17);
+          fan(S.part("efan"), 180, 398, 17, "", true);
           wavy(b, 128, 372, 26, 90, "air coldair"); wavy(b, 236, 372, 26, 90, "air coldair");
           // suction line
           pipe(S.part("suc"), "M258,346 H292", "vap");
@@ -365,6 +434,7 @@
           L(k, 294, 340, 342, 340, "ln thin");
           R(k, 290, 374, 56, 5, 2, "m");
           C(k, 318, 302, 3, "m");
+          running(k, 318, 357, 15, 12, true);
           // state labels
           if (s.labels) {
             const lab = G(b, "labs");
@@ -411,17 +481,25 @@
   };
   ACV.register("fridge", {
     title: "مقطع براد منزلي",
-    params: 'type:"nofrost"|"static"; focus:[ids: comp,relay,ol,cond,drier,hx,evap,efan,heater,dsens,damper,ctrl,gasket,drain | static: fevap,plate,thermo]; caption',
-    demo: [{ type: "nofrost" }, { type: "static" }],
+    params: 'type:"nofrost"|"static"; state:"run"|"off"|"defrost" (default run; static → defrost = off-cycle melt); anim:true|false; speed:0.5|1|2; focus:[ids: comp,relay,ol,cond,drier,hx,evap,efan,heater,dsens,damper,ctrl,gasket,drain | static: fevap,plate,thermo]; caption',
+    demo: [{ type: "nofrost" }, { type: "static" }, { type: "nofrost", state: "defrost" }],
     render(host, p) {
-      const reduce = ACV.reduce();
+      const FST = { run: "run", off: "off", defrost: "defrost" }[p.state] || "run";
       scene(host, {
-        vb: [360, 470], label: "مقطع جانبي لبراد بفريزر علوي", focus: arr(p.focus), caption: p.caption,
+        vb: [360, 470], label: "مقطع جانبي لبراد بفريزر علوي", focus: arr(p.focus), caption: p.caption, ...A(p),
+        status: (s) => {
+          const nf = s.type === "nofrost";
+          if (s.state === "run") return nf ? "تشغيل: الكباس يعمل والغاز يدور، مروحة المبخّر توزّع الهواء البارد على الفريزر والثلاجة، والثلج يتكوّن تدريجياً على المبخّر المخفي."
+            : "تشغيل: الكباس يعمل، مبخّر الفريزر ولوح الثلاجة يبردان بالتلامس (بلا مروحة) ويتكوّن عليهما ثلج خفيف.";
+          if (s.state === "defrost" && nf) return "ديفروست: البورد/التايمر يوقف الكباس والمروحة ويشغّل السخّان؛ الثلج يذوب والماء ينزل في التصريف إلى الصينية فوق الكباس حتى ينهيه حسّاس الديفروست.";
+          return nf ? "توقف: وصلت الحرارة للمطلوب فأوقف البورد الكباس والمروحة؛ الغاز ساكن والثلج يبقى على المبخّر حتى دورة الديفروست."
+            : "توقف (Off-cycle defrost): الترموستات فصل الكباس؛ ثلج لوح الثلاجة يذوب وحده والماء ينزل لفتحة التصريف، أما ثلج الفريزر فيبقى (يُذوَّب يدوياً).";
+        },
         intro: "مقطع جانبي لبراد بفريزر علوي (الواجهة إلى اليسار). في الـ No-Frost المبخّر مخفي ومروحة توزّع الهواء ويوجد ديفروست أوتوماتيكي؛ في الـ Static التبريد بالتلامس بلا مروحة.",
-        state: { type: p.type === "static" ? "static" : "nofrost", flow: !reduce },
+        state: { type: p.type === "static" ? "static" : "nofrost", state: FST },
         controls: [
           { type: "seg", key: "type", label: "النوع", items: [["nofrost", "No-Frost"], ["static", "Static"]], redraw: true },
-          { type: "toggle", key: "flow", label: "التدفق", cls: "noflow" },
+          { type: "seg", key: "state", label: "حالة التشغيل", items: [["run", "تشغيل"], ["off", "توقف"], ["defrost", "ديفروست"]], redraw: true, replay: true },
         ],
         legend: (s) => STATE_LEG + (s.type === "nofrost" ? LEG([["air", "هواء بارد <em dir=ltr>Air</em>"]]) : ""),
         parts: (s) => {
@@ -489,6 +567,8 @@
         },
         draw(S, s) {
           const b = S.base, nf = s.type === "nofrost";
+          const ph = !nf && s.state === "defrost" ? "off" : s.state, run = ph === "run", dfr = ph === "defrost";
+          if (!run) S.svg.classList.add(PX + "still");
           // cabinet shell + insulation
           const shell = "M70,14 H264 V364 H180 V420 H70 Z";
           P(b, shell, "ins");
@@ -513,6 +593,7 @@
           L(cg, 268, 40, 268, 350, "ln thin"); L(cg, 278, 40, 278, 350, "ln thin");
           for (let y = 44; y <= 346; y += 11) C(cg, 273, y, 2.6, "cuf", { style: `fill:var(--sc-${y < 170 ? "hot" : "liq"})` });
           pipe(cg, "M240,404 H292 V40 H273", "hot", 4);
+          wavy(b, 284, 34, 16, -90, "air hotair");
           // drier + capillary/suction HX
           pipe(b, "M273,350 V358 H306 V362", "liq", 4);
           const dr = S.part("drier");
@@ -525,21 +606,24 @@
           const k = S.part("comp");
           P(k, "M200,392 Q200,378 220,378 Q240,378 240,392 V412 Q240,418 234,418 H206 Q200,418 200,412Z", "shell");
           R(k, 196, 417, 48, 3, 1, "m");
+          running(k, 220, 400, 12, 9, run);
           const rl = S.part("relay"); R(rl, 182, 392, 16, 14, 2, "m2"); T(rl, 190, 402, "PTC", "tiny", "middle", false);
           const ol = S.part("ol"); C(ol, 190, 412, 5, "m");
           // drain + tray
           const dn = S.part("drain");
           R(dn, 202, 366, 40, 7, 2, "coldf");
-          pipe(dn, nf ? "M226,132 L246,138 H251 V358 Q251,368 241,368" : "M240,320 H250 V358 Q250,368 241,368", "wat", 4);
+          pipe(dn, nf ? "M226,132 L246,138 H251 V358 Q251,368 241,368" : "M240,320 H250 V358 Q250,368 241,368", "wat", 4, (nf ? dfr : ph === "off") ? "" : "idle");
           if (nf) {
             // evaporator behind rear panel
             L(b, 204, 30, 204, 132, "lk"); L(b, 204, 30, 246, 30, "ln thin");
             const ev = S.part("evap");
             R(ev, 210, 56, 30, 64, 2, "coilbox"); for (let y = 60; y < 120; y += 4) L(ev, 210, y, 240, y, "fin");
             for (let y = 62; y <= 114; y += 13) { C(ev, 216, y, 3, "cuf", { style: "fill:var(--sc-mix)" }); C(ev, 233, y + 6, 3, "cuf", { style: "fill:var(--sc-mix)" }); }
+            frost(ev, 209, 55, 32, 66, run ? "grow" : dfr ? "melt" : "hold");
             const fn = S.part("efan");
-            R(fn, 214, 34, 24, 10, 3, "m2"); E(fn, 210, 39, 3, 9, "blade");
-            const ht = S.part("heater"); R(ht, 210, 122, 30, 6, 3, "heatf");
+            R(fn, 214, 34, 24, 10, 3, "m2"); E(fn, 210, 39, 3, 9, "blade" + (run ? " flick" : ""));
+            const ht = S.part("heater"); R(ht, 210, 122, 30, 6, 3, "heatf" + (dfr ? " hon" : ""));
+            if (dfr) drips(b, 214, 123, 9, 4, 7);
             const ds = S.part("dsens"); R(ds, 214, 54, 10, 6, 2, "rub");
             // damper & duct through the mullion
             const dp = S.part("damper");
@@ -558,7 +642,11 @@
             for (let x = 84; x <= 236; x += 13) C(fe, x, 32, 2.8, "cuf", { style: "fill:var(--sc-mix)" });
             for (let y = 44; y <= 128; y += 13) C(fe, 242, y, 2.8, "cuf", { style: "fill:var(--sc-mix)" });
             for (let x = 84; x <= 236; x += 13) C(fe, x, 130, 2.8, "cuf", { style: "fill:var(--sc-mix)" });
+            const fm = run ? "grow" : "hold";
+            frost(fe, 78, 27, 166, 10, fm); frost(fe, 237, 38, 10, 86, fm); frost(fe, 78, 125, 166, 10, fm);
             const pl = S.part("plate"); R(pl, 236, 180, 8, 100, 2, "coldf"); P(pl, "M232,292 L240,300 L248,292", "ln");
+            frost(pl, 234, 178, 12, 104, run ? "grow" : "melt");
+            if (!run) drips(b, 240, 283, 12, 3, 0);
             pipe(b, "M242,128 V146 Q242,152 248,152 H253 V176 H244", "mix", 4);
             const th = S.part("thermo"); R(th, 90, 158, 56, 14, 3, "m2"); C(th, 118, 165, 4.5, "m"); P(th, "M146,166 H226 Q232,166 232,174 V200 H236", "capl thin");
           }
@@ -572,17 +660,19 @@
      ===================================================================== */
   ACV.register("split", {
     title: "مكيّف سبليت جداري",
-    params: "inverter:true|false; focus:[ids: filter,icoil,xfan,louver,drain,ipcb,rntc,pntc,comp,acc,rv,ocoil,ofan,eev|cap,dsens,opcb|capac,sv,pipes,flare,comm]; caption",
-    demo: [{ inverter: true }, { inverter: false }],
+    params: 'inverter:true|false; state:"cool"|"heat" (default cool; heat = 4-way reversed); anim:true|false; speed:0.5|1|2; focus:[ids: filter,icoil,xfan,louver,drain,ipcb,rntc,pntc,comp,acc,rv,ocoil,ofan,eev|cap,dsens,opcb|capac,sv,pipes,flare,comm]; caption',
+    demo: [{ inverter: true }, { inverter: false, state: "heat" }],
     render(host, p) {
-      const reduce = ACV.reduce();
       scene(host, {
-        vb: [360, 496], label: "مكيّف سبليت: مقطع الوحدة الداخلية والوحدة الخارجية", focus: arr(p.focus), caption: p.caption,
+        vb: [360, 496], label: "مكيّف سبليت: مقطع الوحدة الداخلية والوحدة الخارجية", focus: arr(p.focus), caption: p.caption, ...A(p),
+        status: (s) => s.mode === "heat"
+          ? "تدفئة: ملف الـ \u20664-Way\u2069 مُنشَّط (في أغلب الموديلات) فينعكس الاتجاه: الأنبوب العريض يحمل غازاً ساخناً للداخلية فيصير الكويل الداخلي مكثفاً يدفّئ الغرفة، والكويل الخارجي مبخّراً بارداً."
+          : "تبريد: الكويل الداخلي مبخّر يسحب حرارة الغرفة ويكثّف الرطوبة (ماء في التصريف)، والكويل الخارجي مكثف. الأنبوب الرفيع يحمل خليطاً بارداً للداخلية والعريض يُرجع البخار للكباس.",
         intro: "الوحدة الداخلية (مقطع جانبي، الواجهة لليسار) والوحدة الخارجية (من الأمام والغطاء مفكوك) في وضع التبريد. لاحظ أن جهاز التمدد في الخارج، لذلك الأنبوب الرفيع يحمل خليطاً بارداً ويجب عزله.",
-        state: { inv: p.inverter !== false && p.inverter !== "false", flow: !reduce },
+        state: { inv: p.inverter !== false && p.inverter !== "false", mode: p.state === "heat" || p.mode === "heat" ? "heat" : "cool" },
         controls: [
           { type: "seg", key: "inv", label: "النوع", items: [[true, "Inverter"], [false, "On/Off"]], redraw: true },
-          { type: "toggle", key: "flow", label: "التدفق", cls: "noflow" },
+          { type: "seg", key: "mode", label: "الوضع", items: [["cool", "تبريد"], ["heat", "تدفئة"]], redraw: true },
         ],
         legend: () => STATE_LEG,
         parts: (s) => {
@@ -681,7 +771,8 @@
           ];
         },
         draw(S, s) {
-          const b = S.base, inv = s.inv;
+          const b = S.base, inv = s.inv, H = s.mode === "heat";
+          const RV = H ? "rev" : "";
           /* ---------- wall ---------- */
           R(b, 200, 10, 7, 260, 0, "ins");
           /* ---------- indoor unit, side section ---------- */
@@ -691,26 +782,27 @@
           const coilD = "M58,128 L46,70 Q46,56 58,48 L96,34 H150 Q160,34 166,42 L182,72";
           const ic = S.part("icoil");
           P(ic, coilD, "coilband"); P(ic, coilD, "coilfin"); P(ic, coilD, "coilfins");
-          [[50, 86], [54, 108], [62, 52], [86, 38], [112, 34], [136, 34], [170, 54]].forEach(([x, y]) => C(ic, x, y, 3, "cuf", { style: "fill:var(--sc-mix)" }));
-          C(ic, 176, 64, 3, "cuf", { style: "fill:var(--sc-vap)" });
+          [[50, 86], [54, 108], [62, 52], [86, 38], [112, 34], [136, 34], [170, 54]].forEach(([x, y], i) => C(ic, x, y, 3, "cuf", { style: `fill:var(--sc-${H ? (i < 2 ? "liq" : "hot") : "mix"})` }));
+          C(ic, 176, 64, 3, "cuf", { style: `fill:var(--sc-${H ? "hot" : "vap"})` });
           // filter (just outside the coil)
           P(S.part("filter"), "M40,72 Q36,50 54,40 L94,24 H152 Q166,24 174,36 L190,64", "filt");
           // fan
-          const xf = S.part("xfan"); xfan(xf, 120, 110, 22);
+          const xf = S.part("xfan"); xfan(xf, 120, 110, 22, true);
           // drain pans + hose
           const dn = S.part("drain");
           P(dn, "M42,124 V132 H74 V124", "coldf"); P(dn, "M164,78 V86 H184 V76", "coldf");
-          pipe(dn, "M172,86 V168 Q172,176 180,178 V214", "wat", 4);
+          pipe(dn, "M172,86 V168 Q172,176 180,178 V214", "wat", 4, H ? "idle" : "");
+          if (!H) drips(dn, 172, 76, 8, 2, 0);
           // louver + outlet
           const lv = S.part("louver"); P(lv, "M40,150 Q56,158 76,154", "lk", { style: "stroke-width:3" });
-          wavy(b, 70, 168, 26, 125, "air coldair"); wavy(b, 100, 168, 26, 105, "air coldair");
+          wavy(b, 70, 168, 26, 125, H ? "air hotair" : "air coldair"); wavy(b, 100, 168, 26, 105, H ? "air hotair" : "air coldair");
           wavy(b, 96, 6, 18, 90, "air"); wavy(b, 140, 6, 18, 90, "air");
           // sensors
           const rn = S.part("rntc"); R(rn, 34, 64, 8, 8, 2, "rub");
           const pn = S.part("pntc"); R(pn, 152, 42, 10, 7, 2, "rub");
           // indoor tails + flare nuts
-          pipe(b, "M207,140 H200 Q194,140 194,132 V80", "mix", 4);
-          pipe(b, "M184,72 Q186,78 186,90 V146 Q186,154 194,154 H207", "vap", 9);
+          pipe(b, "M207,140 H200 Q194,140 194,132 V80", H ? "liq" : "mix", 4, RV);
+          pipe(b, "M184,72 Q186,78 186,90 V146 Q186,154 194,154 H207", H ? "hot" : "vap", 9, RV);
           const fl = S.part("flare");
           P(fl, "M207,135 h7 l2,5 l-2,5 h-7z", "m2"); P(fl, "M207,148 h8 l2,6 l-2,6 h-8z", "m2");
           P(fl, "M335,426 v7 l-5,2 l-5,-2 v-7z", "m2"); P(fl, "M346,463 h7 l2,6 l-2,6 h-7z", "m2");
@@ -724,13 +816,13 @@
           T(ip, 282, 90, "علبة التحكم الداخلية", "lbm");
           /* ---------- interconnecting pipes & cable ---------- */
           const pp = S.part("pipes");
-          pipe(pp, "M335,426 V262 H216 V140 H214", "mix", 4);           // small: outdoor → indoor (cold 2-phase)
-          pipe(pp, "M215,154 H230 V252 H352 V463", "vap", 9);           // large: indoor → outdoor
+          pipe(pp, "M335,426 V262 H216 V140 H214", H ? "liq" : "mix", 4, RV);           // small: outdoor → indoor (cold 2-phase); heat: liquid back
+          pipe(pp, "M215,154 H230 V252 H352 V463", H ? "hot" : "vap", 9, RV);           // large: indoor → outdoor; heat: hot gas to indoor
           const cm = S.part("comm"); P(cm, "M300,96 V294", "wire dash");
           /* ---------- outdoor unit, front, cover off ---------- */
           R(b, 20, 288, 312, 200, 6, "cab");
           const oc = S.part("ocoil"); R(oc, 26, 294, 172, 188, 2, "coilbox"); fins(oc, 28, 295, 168, 186, 4);
-          const of = S.part("ofan"); fan(of, 112, 388, 62); C(of, 112, 388, 14, "m2");
+          const of = S.part("ofan"); fan(of, 112, 388, 62, "", true); C(of, 112, 388, 14, "m2");
           L(b, 202, 290, 202, 486, "lk");
           // electrical box
           const eb = S.part(inv ? "opcb" : "capac");
@@ -738,22 +830,23 @@
           if (inv) { R(eb, 212, 296, 88, 20, 2, "pcb"); R(eb, 274, 298, 20, 14, 1, "chipk"); for (let x = 276; x < 294; x += 3) L(eb, x, 292, x, 296, "ln thin"); R(eb, 220, 299, 12, 14, 6, "m2"); R(eb, 236, 299, 12, 14, 6, "m2"); }
           else { R(eb, 212, 297, 32, 18, 8, "m2"); T(eb, 228, 310, "µF", "tiny", "middle", false); R(eb, 256, 298, 36, 16, 2, "m"); for (let i = 0; i < 4; i++) C(eb, 262 + i * 8, 306, 2.3, "hub"); }
           // refrigerant piping (cooling mode, written in flow direction)
-          pipe(b, "M196,328 H" + (inv ? 306 : 306) + " V334", "liq");     // condenser out → expansion
-          pipe(b, "M326,470 H294 V348 H248 V360", "vap");             // gas valve → 4-way (E)
+          pipe(b, "M196,328 H306 V334", H ? "mix" : "liq", 0, RV);     // condenser out → expansion (heat: expansion → outdoor coil)
+          pipe(b, "M326,470 H294 V348 H248 V360", H ? "hot" : "vap", 0, RV); // gas valve → 4-way (E)
           pipe(b, "M235,360 V338 H268 V392", "vap");                  // 4-way (S) → accumulator
           pipe(b, "M235,404 V372", "hot");                            // discharge → 4-way (D)
-          pipe(b, "M222,360 V344 H198", "hot");                       // 4-way (C) → condenser
+          pipe(b, "M222,360 V344 H198", H ? "vap" : "hot", 0, RV);    // 4-way (C) → condenser (heat: outdoor coil → 4-way)
           // 4-way valve
-          const rv = S.part("rv"); R(rv, 214, 360, 42, 12, 6, "m2"); R(rv, 256, 358, 10, 16, 2, "m");
+          const rv = S.part("rv"); R(rv, 214, 360, 42, 12, 6, "m2"); R(rv, 256, 358, 10, 16, 2, "m" + (H ? " coilon" : ""));
           // expansion device
           const xd = S.part(inv ? "eev" : "cap");
-          if (inv) { pipe(xd, "M306,334 V342", "liq"); R(xd, 298, 340, 16, 20, 4, "m2"); R(xd, 301, 360, 10, 10, 2, "m"); pipe(xd, "M306,370 V436 H326", "mix"); }
-          else { P(xd, "M306,334 c10,0 10,6 0,6 c-10,0 -10,6 0,6 c10,0 10,6 0,6 c-10,0 -10,6 0,6 c10,0 10,6 0,6 V366", "capl"); pipe(xd, "M306,366 V436 H326", "mix"); }
+          if (inv) { pipe(xd, "M306,334 V342", H ? "mix" : "liq", 0, RV); R(xd, 298, 340, 16, 20, 4, "m2"); R(xd, 301, 360, 10, 10, 2, "m"); pipe(xd, "M306,370 V436 H326", H ? "liq" : "mix", 0, RV); }
+          else { P(xd, "M306,334 c10,0 10,6 0,6 c-10,0 -10,6 0,6 c10,0 10,6 0,6 c-10,0 -10,6 0,6 c10,0 10,6 0,6 V366", "capl"); pipe(xd, "M306,366 V436 H326", H ? "liq" : "mix", 0, RV); }
           // accumulator + compressor
           const ac = S.part("acc"); R(ac, 260, 392, 16, 58, 7, "shell"); pipe(ac, "M268,450 V462 Q268,468 262,468 H254", "vap");
           const k = S.part("comp");
           P(k, "M216,416 Q216,404 235,404 Q254,404 254,416 V474 Q254,480 248,480 H222 Q216,480 216,474Z", "shell");
           R(k, 212, 480, 46, 4, 1.5, "m"); R(k, 229, 398, 12, 6, 1, "m");
+          running(k, 235, 446, 13, 20, true);
           if (inv) { const ds = S.part("dsens"); R(ds, 230, 384, 10, 7, 2, "rub"); }
           // service valves
           const sv = S.part("sv");
@@ -768,18 +861,24 @@
      ===================================================================== */
   ACV.register("washer", {
     title: "مقطع غسالة تحميل أمامي",
-    params: 'motor:"dd"|"belt"|"brush"; focus:[ids: drum,tub,door,boot,lock,drawer,valve,pswitch,heater,ntc,pump,motor,pulley,brushes,bearing,spider,shocks,springs,pcb]; caption',
-    demo: [{ motor: "dd" }, { motor: "brush" }],
+    params: 'motor:"dd"|"belt"|"brush"; state:"fill"|"wash"|"drain"|"spin" (default wash); anim:true|false; speed:0.5|1|2; focus:[ids: drum,tub,door,boot,lock,drawer,valve,pswitch,heater,ntc,pump,motor,pulley,brushes,bearing,spider,shocks,springs,pcb]; caption',
+    demo: [{ motor: "dd" }, { motor: "brush", state: "spin" }, { motor: "belt", state: "fill" }],
     render(host, p) {
-      const reduce = ACV.reduce();
       const M = { dd: "dd", belt: "belt", brush: "brush" }[p.motor] || "dd";
+      const PH = { fill: "fill", wash: "wash", drain: "drain", spin: "spin" }[p.state] || "wash";
       scene(host, {
-        vb: [360, 466], label: "مقطع جانبي لغسالة تحميل أمامي", focus: arr(p.focus), caption: p.caption,
+        vb: [360, 466], label: "مقطع جانبي لغسالة تحميل أمامي", focus: arr(p.focus), caption: p.caption, ...A(p),
+        status: (s) => ({
+          fill: "ملء: البورد يقفل الباب ثم يفتح محبس الماء؛ الماء يمر عبر درج المسحوق إلى الحوض، وعندما يقرأ حساس المستوى المستوى المطلوب يُغلق المحبس.",
+          wash: "غسيل: الحلة تدور ببطء يميناً ثم يساراً، الرافعات ترفع الملابس وتسقطها في الماء، والسخّان يعمل إذا كان البرنامج ساخناً حتى يقرأ الـ NTC الحرارة المطلوبة.",
+          drain: "تصريف: المضخة تسحب الماء من قاع الحوض عبر الفلتر وترميه في خرطوم التصريف؛ إذا انسدّ الفلتر يبقى الماء ويظهر كود تصريف.",
+          spin: "عصر: الحلة تدور بسرعة عالية (حتى ≈ 1000–1400 rpm حسب الموديل والبرنامج) فيخرج الماء من الثقوب وتصرّفه المضخة؛ النوابض والمساعدات تمتص الاهتزاز.",
+        })[s.ph],
         intro: "مقطع جانبي لغسالة تحميل أمامي (الباب لليسار). الحلة تدور داخل حوض ثابت معلّق بالنوابض والمساعدات. اختر نوع المحرك: دفع مباشر، سير، أو فحمات.",
-        state: { m: M, flow: !reduce },
+        state: { m: M, ph: PH },
         controls: [
           { type: "seg", key: "m", label: "المحرك", items: [["dd", "Direct drive"], ["belt", "سير"], ["brush", "فحمات"]], redraw: true },
-          { type: "toggle", key: "flow", label: "الماء", cls: "noflow" },
+          { type: "seg", key: "ph", label: "مرحلة البرنامج", items: [["fill", "ملء"], ["wash", "غسيل"], ["drain", "تصريف"], ["spin", "عصر"]], redraw: true, replay: true },
         ],
         legend: () => LEG([["wat", "ماء دخول/تصريف <em dir=ltr>Water</em>"]]),
         parts: (s) => {
@@ -842,7 +941,7 @@
             { id: "pump", ar: "مضخة التصريف والفلتر", en: "Drain pump + filter", b: [24, 372], t: [44, 404],
               what: "تسحب الماء من قاع الحوض وترميه للمجاري. أمامها فلتر يُفتح من الأسفل الأمامي.",
               fail: "انسداد الفلتر بقطع صغيرة، ريشة مكسورة، أو ملف محروق ← الماء لا يخرج وكود تصريف.",
-              test: "افتح الفلتر فوق صينية، أدر الريشة باليد، وقِس الملف (عادة ≈ 150–200 Ω تقريباً حسب الموديل)." },
+              test: "افتح الفلتر فوق صينية، أدر الريشة باليد، وقِس الملف (عادة ≈ 160–260 Ω حسب الموديل)." },
             motor,
             ...(m !== "dd" ? [{ id: "pulley", ar: "البكرة والسير", en: "Drum pulley & belt", b: [344, 290], t: [306, 290],
               what: "بكرة كبيرة على عامود الحلة يديرها السير من بكرة المحرك الصغيرة (تخفيض سرعة).",
@@ -876,22 +975,46 @@
           return list;
         },
         draw(S, s) {
-          const b = S.base, m = s.m;
+          const b = S.base, m = s.m, ph = s.ph;
+          const turning = ph === "wash" || ph === "spin", draining = ph === "drain" || ph === "spin";
           R(b, 30, 16, 296, 436, 8, "cab");
           L(b, 30, 64, 326, 64, "ln"); R(b, 42, 452, 14, 6, 1, "m"); R(b, 300, 452, 14, 6, 1, "m");
           // top components
           const dw = S.part("drawer"); R(dw, 34, 24, 62, 32, 3, "m"); L(dw, 56, 26, 56, 54, "ln thin"); L(dw, 76, 26, 76, 54, "ln thin"); R(dw, 28, 30, 8, 20, 2, "m2");
           const pc = S.part("pcb"); R(pc, 106, 28, 56, 22, 3, "pcb"); for (let x = 112; x < 158; x += 11) R(pc, x, 34, 6, 6, 1, "chipk");
           const ps = S.part("pswitch"); C(ps, 194, 38, 11, "m2"); C(ps, 194, 38, 4, "m"); P(ps, "M194,49 V62 Q194,72 200,80 V350", "ln thin dash");
-          const iv = S.part("valve"); R(iv, 246, 28, 56, 20, 3, "m"); R(iv, 252, 24, 14, 28, 3, "m2"); R(iv, 272, 24, 14, 28, 3, "m2");
+          const iv = S.part("valve"); R(iv, 246, 28, 56, 20, 3, "m"); R(iv, 252, 24, 14, 28, 3, "m2" + (ph === "fill" ? " coilon" : "")); R(iv, 272, 24, 14, 28, 3, "m2");
           // tub, water, drum
           const tb = S.part("tub");
+          if (ph === "spin") tb.classList.add(PX + "vib");
           P(tb, "M92,96 H266 Q284,96 284,114 V318 Q284,336 266,336 H92 Q74,336 74,318 V284 M74,148 V114 Q74,96 92,96", "tubp");
-          R(b, 76, 290, 206, 44, 14, "water");
+          // water: level rises (fill), sloshes (wash), falls (drain); none in spin
+          if (ph !== "spin") {
+            const wc = G(b, "", { "clip-path": S.clip("M90,98 H268 Q282,98 282,112 V320 Q282,334 268,334 H90 Q76,334 76,320 V112 Q76,98 90,98Z") });
+            const wl = G(wc, "wl wl-" + ph, { style: "transform-origin:180px 334px" });
+            R(wl, 70, 290, 220, 50, 0, "water");
+            let wd = "M50,290"; for (let x = 50; x < 300; x += 20) wd += " q5,-3 10,0 t10,0";
+            P(G(wl, ph === "wash" ? "slosh" : ""), wd, "wavep");
+          }
           const dr = S.part("drum");
+          if (ph === "spin") dr.classList.add(PX + "vib");
           P(dr, "M92,160 V120 Q92,110 102,110 H262 Q268,110 268,118 V312 Q268,322 260,322 H102 Q92,322 92,312 V272", "drump");
-          for (let y = 124; y < 318; y += 12) for (let x = 106 + ((y / 12) % 2) * 6; x < 262; x += 12) C(dr, x, y, 1.3, "perf");
+          // perforations scroll vertically = drum surface turning (side view of a horizontal-axis drum)
+          const pgc = G(dr, "", { "clip-path": S.clip("M93,111 H267 V321 H93Z") });
+          const pg = G(pgc, "perfmv pm-" + ph);
+          for (let y = 100, i = 0; y < 330; y += 12, i++) for (let x = 106 + (i % 2) * 6; x < 262; x += 12) C(pg, x, y, 1.3, "perf");
           P(dr, "M150,111 l8,12 l8,-12z M200,321 l8,-12 l8,12z", "m");
+          // laundry: tumbles (wash), pressed to the drum wall (spin), rests (fill/drain)
+          [["M120,306 q10,-12 26,-6 q14,-4 18,6 q-4,10 -22,9 q-18,2 -22,-9z", 0], ["M170,308 q12,-14 28,-6 q10,-2 14,6 q-6,9 -20,8 q-16,2 -22,-8z", 1], ["M214,306 q8,-10 22,-6 q12,-2 16,6 q-6,9 -18,8 q-14,1 -20,-8z", 2]].forEach(([d, i]) => {
+            const g = G(dr, "cloth cl-" + ph + (ph === "spin" && i === 1 ? " cl-top" : ""), { style: `animation-delay:-${(i * 1.3).toFixed(1)}s` });
+            P(g, d, i === 1 ? "clothb" : "cloth-a");
+          });
+          // drum direction indicator (as seen from the front)
+          const ri = G(b, "rind-w");
+          C(ri, 180, 150, 15, "rindbg");
+          const rg = rotG(ri, 180, 150, turning ? "rind ri-" + ph : "");
+          P(rg, "M180,139 A11,11 0 1 1 169,150", "rindp"); P(rg, "M164,146 L169,151 L174,146", "rindp");
+          if (ph === "spin") { drips(b, 112, 108, -9, 6, 28, "fling"); drips(b, 126, 324, 9, 5, 30, "fling"); }
           // spider + shaft + bearings
           const sp = S.part("spider"); P(sp, "M268,128 L278,215 L268,302", "spid"); C(sp, 278, 215, 6, "m2");
           L(b, 278, 215, 302, 215, "lk", { style: "stroke-width:4" });
@@ -901,7 +1024,7 @@
           const dg = S.part("door"); R(dg, 16, 134, 18, 164, 8, "cab"); P(dg, "M34,150 Q76,170 76,216 Q76,262 34,282", "glass");
           const lk = S.part("lock"); R(lk, 38, 122, 18, 14, 2, "m2"); P(lk, "M28,138 V128 H40", "lk");
           // heater + NTC + air trap
-          const ht = S.part("heater"); P(ht, "M124,325 H248 A3,3 0 0 1 248,331 H124", "heat");
+          const ht = S.part("heater"); P(ht, "M124,325 H248 A3,3 0 0 1 248,331 H124", "heat" + (ph === "wash" ? " hon" : ""));
           const nt = S.part("ntc"); R(nt, 110, 324, 10, 8, 2, "rub");
           R(b, 196, 336, 8, 14, 2, "sf");
           // springs + shocks
@@ -910,25 +1033,32 @@
           [[132, 336, 124, 444], [186, 336, 180, 444]].forEach(([x1, y1, x2, y2]) => { const mx = (x1 + x2) / 2, my = (y1 + y2) / 2; L(sh, x1, y1, mx, my, "lk", { style: "stroke-width:2.5" }); P(sh, `M${mx - 4},${my - 8} L${x2 - 4},${y2 - 4} H${x2 + 4} L${mx + 4},${my - 8}Z`, "m2"); C(sh, x1, y1 + 2, 3, "m"); C(sh, x2, y2 - 1, 3, "m"); });
           // drain pump + filter
           const pm = S.part("pump"); C(pm, 84, 404, 13, "m2"); R(pm, 96, 396, 30, 16, 3, "m"); R(pm, 34, 398, 16, 14, 3, "rub"); L(pm, 50, 405, 71, 405, "lk");
+          const imp = rotG(pm, 84, 404, draining ? "rot" : ""); P(imp, "M77,404 H91 M84,397 V411 M79,399 L89,409 M89,399 L79,409", "ln thin"); C(imp, 84, 404, 2.5, "hub");
           // water paths
-          pipe(b, "M336,38 H302", "wat", 4);
-          pipe(b, "M262,48 V58 H90 V54", "wat", 4);
-          pipe(b, "M66,56 V74 Q66,92 92,99", "wat", 4);
-          pipe(b, "M100,336 V391", "wat", 4);
-          pipe(b, "M84,417 V426 H316 Q322,426 322,418 V372 H336", "wat", 4);
+          const fx = ph === "fill" ? "fillflow" : "idle", dx = draining ? "" : "idle";
+          pipe(b, "M336,38 H302", "wat", 4, fx);
+          pipe(b, "M262,48 V58 H90 V54", "wat", 4, fx);
+          pipe(b, "M66,56 V74 Q66,92 92,99", "wat", 4, fx);
+          pipe(b, "M100,336 V391", "wat", 4, dx);
+          pipe(b, "M84,417 V426 H316 Q322,426 322,418 V372 H336", "wat", 4, dx);
           // motor variants
           const mo = S.part("motor");
           if (m === "dd") {
             R(mo, 296, 168, 9, 94, 2, "ws");
             for (let y = 174; y < 258; y += 8) L(mo, 296, y, 305, y, "ln thin");
             P(mo, "M302,150 H318 V280 H302 V272 H312 V158 H302 Z", "m2");
-            for (let y = 164; y < 268; y += 14) R(mo, 308, y, 4, 9, 1, "chipk");
+            const tc = G(mo, "", { "clip-path": S.clip("M306,152 H316 V278 H306Z") });
+            const tg = G(tc, "perfmv tm-" + ph);
+            for (let y = 136; y < 282; y += 14) R(tg, 308, y, 4, 9, 1, "chipk");
+            if (turning) E(mo, 310, 215, 5, 40, "glow");
           } else {
             const pu = S.part("pulley");
             E(pu, 304, 215, 9, 98, "pul"); E(pu, 304, 215, 5, 92, "pulin"); C(pu, 304, 215, 4, "m2");
             P(pu, "M304,117 A9,98 0 0 1 313,215 L307,378 A3.5,10 0 0 1 300,378 L295,215 A9,98 0 0 1 304,117", "belt");
+            if (turning) P(pu, "M304,117 A9,98 0 0 1 313,215 L307,378 A3.5,10 0 0 1 300,378 L295,215 A9,98 0 0 1 304,117", "beltmv bm-" + ph);
             R(mo, 196, 360, 104, 34, 8, "m2"); for (let x = 210; x < 290; x += 10) L(mo, x, 362, x, 392, "ln thin");
             E(mo, 304, 377, 3.5, 10, "m");
+            if (turning) E(mo, 248, 377, 40, 11, "glow");
             if (m === "brush") { const bb = S.part("brushes"); R(bb, 280, 352, 8, 8, 1, "chipk"); R(bb, 280, 394, 8, 8, 1, "chipk"); R(mo, 186, 368, 10, 18, 3, "m"); }
             else R(mo, 186, 368, 10, 18, 3, "m");
           }
@@ -942,16 +1072,21 @@
      ===================================================================== */
   ACV.register("coldroom", {
     title: "نظام غرفة تبريد",
-    params: "focus:[ids: panels,door,curtain,evap,efans,dheat,drain,txv,bulb,equal,sol,sight,drier,recv,comp,cond,cfan,hplp,trap,ctrl,probes]; freezer:true|false (door/drain heaters shown); caption",
-    demo: [{ freezer: true }],
+    params: 'focus:[ids: panels,door,curtain,evap,efans,dheat,drain,txv,bulb,equal,sol,sight,drier,recv,comp,cond,cfan,hplp,trap,ctrl,probes]; freezer:true|false (door/drain heaters shown); state:"run"|"off"|"defrost" (default run); anim:true|false; speed:0.5|1|2; caption',
+    demo: [{ freezer: true }, { freezer: true, state: "defrost" }],
     render(host, p) {
-      const reduce = ACV.reduce();
       const fz = p.freezer !== false && p.freezer !== "false";
+      const CST = { run: "run", off: "off", defrost: "defrost" }[p.state] || "run";
       scene(host, {
-        vb: [360, 500], label: "مقطع غرفة تبريد مع وحدة التكثيف والأنابيب", focus: arr(p.focus), caption: p.caption,
+        vb: [360, 500], label: "مقطع غرفة تبريد مع وحدة التكثيف والأنابيب", focus: arr(p.focus), caption: p.caption, ...A(p),
+        status: (s) => ({
+          run: "تشغيل: الكونترولر يفتح الـ Solenoid، الكباس ومروحة المكثف يعملان، الـ TXV يغذّي المبخّر، والمراوح تدفع الهواء البارد؛ الثلج يتكوّن تدريجياً على الكويل.",
+          off: "توقف (Pump-down): وصلت الغرفة للـ Setpoint فأُغلق الـ Solenoid وسحب الكباس الغاز إلى الخزان حتى فصله الـ LP. مراوح المبخّر تستمر أو تتوقف حسب إعداد الكونترولر.",
+          defrost: "ديفروست: الكباس والمراوح متوقفة والسخّانات تذيب الثلج؛ الماء ينزل للصينية ثم خط التصريف. ينتهي بحساس المبخّر أو بالوقت، ثم تتأخر المراوح (Fan delay) حتى يبرد الكويل.",
+        })[s.state],
         intro: "غرفة تبريد مع وحدة تكثيف مركّبة أعلى الغرفة. خط السائل: Receiver ← Drier ← Sight glass ← Solenoid ← TXV. خط السحب يصعد إلى الكباس مع مصيدة زيت عند أسفل الصاعد.",
-        state: { flow: !reduce },
-        controls: [{ type: "toggle", key: "flow", label: "التدفق", cls: "noflow" }],
+        state: { state: CST },
+        controls: [{ type: "seg", key: "state", label: "حالة التشغيل", items: [["run", "تشغيل"], ["off", "توقف"], ["defrost", "ديفروست"]], redraw: true, replay: true }],
         legend: () => STATE_LEG,
         parts: () => [
           { id: "comp", ar: "الكباس", en: "Compressor (hermetic / semi-hermetic)", b: [190, 82], t: [214, 92],
@@ -1040,7 +1175,8 @@
             test: "قِس المقاومة وقارن بجدول الحساس (كثير منها NTC 10 kΩ عند 25°C حسب الشركة)." },
         ],
         draw(S, s) {
-          const b = S.base;
+          const b = S.base, run = s.state === "run", dfr = s.state === "defrost";
+          if (!run) S.svg.classList.add(PX + "still");
           /* ---- room ---- */
           const outer = "M2,230 H248 V490 H2 Z", inner = "M12,240 H238 V480 H12 Z";
           const pn = S.part("panels");
@@ -1060,23 +1196,26 @@
           const ev = S.part("evap");
           R(ev, 56, 244, 116, 48, 3, "sf");
           R(ev, 76, 248, 92, 40, 1, "coilbox"); fins(ev, 77, 249, 90, 38, 3.5);
+          frost(ev, 76, 248, 92, 40, run ? "grow" : dfr ? "melt" : "hold");
           const ef = S.part("efans");
-          [256, 278].forEach((y) => { E(ef, 64, y, 4, 9, "blade"); R(ef, 66, y - 5, 8, 10, 2, "m2"); });
-          wavy(b, 50, 262, 26, 180, "air coldair"); wavy(b, 50, 284, 26, 165, "air coldair");
-          const dh = S.part("dheat");
-          [256, 268, 280].forEach((y) => L(dh, 78, y, 166, y, "heat"));
-          P(dh, "M56,296 H172", "heat");
+          [256, 278].forEach((y) => { E(ef, 64, y, 4, 9, "blade" + (dfr ? "" : " flick")); R(ef, 66, y - 5, 8, 10, 2, "m2"); });
+          const ac = "air coldair" + (s.state === "off" ? " keep" : "");
+          wavy(b, 50, 262, 26, 180, ac); wavy(b, 50, 284, 26, 165, ac);
+          const dh = S.part("dheat"), hc = "heat" + (dfr ? " hon" : "");
+          [256, 268, 280].forEach((y) => L(dh, 78, y, 166, y, hc));
+          P(dh, "M56,296 H172", hc);
+          if (dfr) drips(b, 86, 290, 7, 6, 15);
           // drain pan + drain line
           const dn = S.part("drain");
           P(dn, "M54,292 V300 H174 V292", "coldf");
-          pipe(dn, "M170,300 V306 H256 V476", "wat", 4);
-          if (fz) P(dn, zig(256, 312, 256, 470, 14, 4), "heat thinh");
+          pipe(dn, "M170,300 V306 H256 V476", "wat", 4, dfr ? "" : "idle");
+          if (fz) P(dn, zig(256, 312, 256, 470, 14, 4), "heat thinh" + (dfr ? " hon" : ""));
           /* ---- piping (written in flow direction) ---- */
           // liquid line: receiver → drier → sight glass → solenoid → TXV
           pipe(b, "M330,124 V152 H222 V268", "liq");
           const dri = S.part("drier"); R(dri, 290, 145, 28, 14, 6, "m");
           const sg = S.part("sight"); C(sg, 272, 152, 7, "m"); C(sg, 272, 152, 3.6, "glass");
-          const so = S.part("sol"); R(so, 238, 138, 16, 14, 2, "m2"); R(so, 241, 147, 10, 10, 1, "m");
+          const so = S.part("sol"); R(so, 238, 138, 16, 14, 2, "m2" + (run ? " coilon" : "")); R(so, 241, 147, 10, 10, 1, "m");
           // TXV + outlet to coil
           const tx = S.part("txv");
           R(tx, 214, 268, 16, 16, 2, "m"); P(tx, "M230,270 a7,7 0 0 1 0,12z", "m2");
@@ -1090,9 +1229,10 @@
           /* ---- condensing unit ---- */
           R(b, 186, 12, 168, 124, 6, "cab"); R(b, 190, 136, 8, 6, 1, "m"); R(b, 342, 136, 8, 6, 1, "m");
           const cd = S.part("cond"); R(cd, 266, 18, 82, 80, 2, "coilbox"); fins(cd, 267, 19, 80, 78, 4);
-          const cf = S.part("cfan"); fan(cf, 306, 58, 30);
+          const cf = S.part("cfan"); fan(cf, 306, 58, 30, "", run);
           const k = S.part("comp");
           P(k, "M214,72 Q214,58 236,58 Q258,58 258,72 V124 Q258,130 252,130 H220 Q214,130 214,124Z", "shell");
+          running(k, 236, 104, 14, 16, run);
           pipe(b, "M236,58 V46 H266", "hot");                // discharge → condenser
           pipe(b, "M306,98 V104", "liq");                    // condenser → receiver
           const rc = S.part("recv"); R(rc, 262, 104, 84, 20, 10, "shell");
@@ -1201,20 +1341,23 @@
   };
   ACV.register("compressor", {
     title: "الكباس المحكم الترددي",
-    params: 'start:"ptc"|"relay"|"csr"; view:"ext"|"cut"; focus:[ids: shell,suc,proc,dis,base,term,ol,ptc|relay|prel,scap,rcap | cut: wrun,wstart,rotor,piston,valves,smuff,dmuff,oil,springs]; caption',
+    params: 'start:"ptc"|"relay"|"csr"; view:"ext"|"cut"; anim:true|false (ext: start-current sequence, cut: moving piston/valves/oil); speed:0.5|1|2; focus:[ids: shell,suc,proc,dis,base,term,ol,ptc|relay|prel,scap,rcap | cut: wrun,wstart,rotor,piston,valves,smuff,dmuff,oil,springs]; caption',
     demo: [{ start: "ptc" }, { start: "csr" }, { view: "cut" }],
     render(host, p) {
-      const reduce = ACV.reduce();
       const ST = { ptc: "ptc", relay: "relay", csr: "csr" }[p.start] || "ptc";
       const mkp = (id, b, t, extra) => Object.assign({ id, b, t }, CMP[id], extra || {});
       scene(host, {
-        vb: [360, 470], label: "الكباس المحكم: الأطراف ودائرة التقويم والمقطع الداخلي", focus: arr(p.focus), caption: p.caption,
+        vb: [360, 470], label: "الكباس المحكم: الأطراف ودائرة التقويم والمقطع الداخلي", focus: arr(p.focus), caption: p.caption, ...A(p),
+        status: (s) => s.view === "cut"
+          ? "مقطع أثناء التشغيل: المحرك يدير العامود المرفقي؛ المكبس يسحب البخار عبر رقيقة السحب ثم يضغطه ويخرجه عبر رقيقة الطرد، والعامود يضخ الزيت من الحوض للأعلى."
+          : ({ ptc: "الإقلاع (يتكرر في الحركة): لحظة التشغيل يمر التيار في ملف التقويم S عبر الـ PTC البارد، ثم يسخن الـ PTC خلال ثوانٍ فيقطع S ويبقى ملف التشغيل R وحده.",
+               relay: "الإقلاع (يتكرر في الحركة): تيار الإقلاع العالي في ملف الريليه L–M يجذب التلامس فيوصل S ومكثف التقويم، ثم ينخفض التيار مع السرعة فيفتح التلامس.",
+               csr: "الإقلاع (يتكرر في الحركة): مكثف التقويم يُضاف لحظة الإقلاع ثم يفصله ريليه الجهد عند ارتفاع السرعة؛ مكثف التشغيل يبقى بين R و S طوال التشغيل." })[s.st],
         intro: "الكباس المحكم الترددي (برادات وتبريد صغير). تبويب «خارجي» يبيّن الأطراف C/S/R وتوصيل جهاز التقويم، وتبويب «مقطع» يبيّن ما بداخل الجسم.",
-        state: { view: p.view === "cut" ? "cut" : "ext", st: ST, flow: !reduce },
+        state: { view: p.view === "cut" ? "cut" : "ext", st: ST },
         controls: [
           { type: "seg", key: "view", label: "العرض", items: [["ext", "خارجي + توصيل"], ["cut", "مقطع داخلي"]], redraw: true },
-          { type: "seg", key: "st", label: "التقويم", items: [["ptc", "PTC"], ["relay", "Relay"], ["csr", "CSR"]], redraw: true },
-          { type: "toggle", key: "flow", label: "التدفق", cls: "noflow" },
+          { type: "seg", key: "st", label: "التقويم", items: [["ptc", "PTC"], ["relay", "Relay"], ["csr", "CSR"]], redraw: true, replay: true },
         ],
         legend: (s) => (s.view === "cut" ? STATE_LEG : LEG([["liq", "خط L"], ["mix", "خط N"]])),
         parts: (s) => {
@@ -1239,6 +1382,7 @@
           const sh = S.part("shell");
           P(sh, "M36,98 Q36,44 104,44 Q172,44 172,98 V190 Q172,204 158,204 H50 Q36,204 36,190Z", "shell");
           L(sh, 36, 132, 172, 132, "ln thin");
+          sh.classList.add(PX + "vib");
           const sc = S.part("suc"); pipe(sc, "M62,54 V24", "cu", 9);
           const pc = S.part("proc"); pipe(pc, "M100,46 V26", "cu", 9); P(pc, "M95,26 h10", "lk", { style: "stroke-width:3" });
           const dc = S.part("dis"); pipe(dc, "M138,52 V24", "cu", 4);
@@ -1268,7 +1412,7 @@
           if (st === "ptc" || st === "csr") P(W, "M26,444 H344 V380 H334", "wire-n");
           if (st === "ptc") {
             P(W, "M130,444 V398 M130,366 V380 H214", "wire-n");
-            const pt = S.part("ptc"); R(pt, 120, 366, 20, 32, 3, "m2"); P(pt, "M124,394 L136,370 h4", "lk"); T(pt, 146, 404, "PTC", "tiny", "start", false);
+            const pt = S.part("ptc"); R(pt, 120, 366, 20, 32, 3, "m2"); R(pt, 120, 366, 20, 32, 3, "ptchot"); P(pt, "M124,394 L136,370 h4", "lk"); T(pt, 146, 404, "PTC", "tiny", "start", false);
             const rc = S.part("rcap"); P(rc, "M214,380 H204 V426 H274 M282,426 H344", "wire dash"); L(rc, 274, 418, 274, 434, "lk", { style: "stroke-width:2.5" }); L(rc, 282, 418, 282, 434, "lk", { style: "stroke-width:2.5" });
           }
           if (st === "csr") {
@@ -1289,6 +1433,14 @@
             T(rl, 104, 414, "L", "tiny", "middle", false); T(rl, 168, 414, "M", "tiny", "middle", false); T(rl, 146, 382, "S", "tiny", "middle", false);
             const sc2 = S.part("scap"); P(sc2, "M136,372 V334 H150 M170,334 H196 V380 H214", "wire-n"); R(sc2, 150, 325, 20, 18, 4, "m2"); L(sc2, 160, 327, 160, 341, "lk");
           }
+          // live current: run path always, start path only for the first moments of each start (loop)
+          const CUR = G(b, "curs");
+          const cur = (d, start) => P(CUR, d, "cur" + (start ? " cst" : ""));
+          cur("M26,262 H274 V350 L316,368 V380 H334");
+          cur("M274,350 L230,368 V380 H214", st !== "csr");
+          if (st === "ptc") { cur("M26,444 H344 V380 H334"); cur("M214,380 H130 V444", true); }
+          if (st === "csr") { cur("M26,444 H344 V380 H334"); cur("M214,380 H204 V426 H274 M282,426 H344"); cur("M274,350 L230,368 V380 H214"); cur("M70,444 V402 M70,384 V336 L96,326 M110,336 V350 H166 V380 H214", true); }
+          if (st === "relay") { cur("M26,444 H80 V404 H96 M176,404 H196 V444 H344 V380 H334"); cur("M136,372 V334 H150 M170,334 H196 V380 H214", true); }
           function drawCut(S2, base) {
             const shell = "M24,92 Q24,36 92,36 H268 Q336,36 336,92 V418 Q336,448 306,448 H54 Q24,448 24,418 Z";
             const sh2 = S2.part("shell"); P(sh2, shell, "sf"); 
@@ -1308,14 +1460,24 @@
             });
             // rotor + shaft
             const ro = S2.part("rotor");
-            R(ro, 154, 200, 52, 108, 3, "m2"); for (let x = 160; x < 204; x += 8) L(ro, x, 202, x, 306, "ln thin");
+            R(ro, 154, 200, 52, 108, 3, "m2");
+            const rbc = G(ro, "", { "clip-path": S2.clip("M155,201 H205 V307 H155Z") }), rb = G(rbc, "rbars");
+            for (let x = 144; x < 212; x += 8) L(rb, x, 202, x, 306, "ln thin");
+            wr.classList.add(PX + "wglow"); ws.classList.add(PX + "wglow");
             R(ro, 176, 104, 8, 316, 2, "shaftc"); C(ro, 186, 116, 9, "m");
+            P(ro, "M180,418 V112", "oilup");
+            const cp = rotG(ro, 186, 116, "crank"); C(cp, 179, 116, 2.6, "hub");
             // piston / cylinder
             const pi = S2.part("piston");
-            R(pi, 206, 96, 76, 40, 3, "m"); R(pi, 212, 103, 68, 26, 2, "sf"); R(pi, 222, 104, 26, 24, 3, "m2");
-            P(pi, "M186,116 L234,116", "lk", { style: "stroke-width:5" }); C(pi, 234, 116, 3, "hub");
+            R(pi, 206, 96, 76, 40, 3, "m"); R(pi, 212, 103, 68, 26, 2, "sf");
+            R(G(pi, "cylgas", { style: "transform-origin:279px 116px" }), 240, 105, 39, 22, 1, "cylg");
+            P(G(pi, "rod", { style: "transform-origin:186px 116px" }), "M186,116 L234,116", "lk", { style: "stroke-width:5" });
+            const pst = G(pi, "pist"); R(pst, 222, 104, 26, 24, 3, "m2"); C(pst, 234, 116, 3, "hub");
             const va = S2.part("valves"); R(va, 280, 94, 6, 44, 1, "chipk");
             R(base, 286, 92, 20, 48, 4, "m");
+            const va2 = S2.part("valves");
+            L(G(va2, "reed rs", { style: "transform-origin:278px 120px" }), 278, 120, 278, 134, "reedl");
+            L(G(va2, "reed rd", { style: "transform-origin:288px 112px" }), 288, 112, 288, 98, "reedl");
             // suction muffler + path
             const sm = S2.part("smuff"); R(sm, 290, 156, 36, 46, 8, "coldf");
             // tubes on shell

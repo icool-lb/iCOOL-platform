@@ -83,7 +83,7 @@
 .acv-scenes-pipe path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .acv-scenes-pipe-o{stroke:var(--sc-c);stroke-width:6.5}
 .acv-scenes-pipe-i{stroke:color-mix(in srgb,var(--sc-c) 22%,var(--surface));stroke-width:3.5}
-.acv-scenes-flow{stroke:var(--sc-c);stroke-width:3.5;stroke-dasharray:0 10;animation:acv-scenes-mv 1s linear infinite}
+.acv-scenes-flow{stroke:var(--sc-c);stroke-width:3.5;stroke-dasharray:0 10;animation:acv-scenes-mv calc(1s / var(--acv-sp,1)) linear infinite}
 .acv-scenes-st-liq .acv-scenes-flow{stroke-dasharray:0 6}
 .acv-scenes-st-vap .acv-scenes-flow{stroke-dasharray:4 9;stroke-linecap:butt;stroke-width:2.5}
 .acv-scenes-st-hot .acv-scenes-flow{stroke-dasharray:3 10;stroke-linecap:butt;stroke-width:2.5}
@@ -151,3 +151,131 @@
 .acv-scenes-shaftc{fill:var(--muted);stroke:var(--ink);stroke-width:1}
 .acv-scenes-thinw{stroke-width:1.1}
 .acv-scenes-st-cu .acv-scenes-flow{display:none}
+
+/* ===================== live animation (v3) ===================== */
+.acv-scenes-root{--acv-sp:1;--sc-frost:color-mix(in srgb,var(--blue) 22%,var(--surface))}
+:root[data-theme=dark] .acv-scenes-root{--sc-frost:color-mix(in srgb,var(--blue) 30%,var(--ink))}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .acv-scenes-root{--sc-frost:color-mix(in srgb,var(--blue) 30%,var(--ink))}}
+/* control row */
+.acv-scenes-play{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px}
+.acv-scenes-pp{display:inline-grid;place-items:center;width:44px;min-width:44px;height:40px;padding:0;border-radius:999px;background:var(--blue);border-color:var(--blue);color:var(--blue-ink)}
+.acv-scenes-pp svg{width:18px;height:18px}
+.acv-scenes-pp[aria-pressed=false]{background:var(--surface);color:var(--blue);border-color:var(--blue)}
+.acv-scenes-spd .acv-scenes-btn{min-width:42px;padding:6px 8px;font-family:var(--f-mono,monospace);font-size:.82rem}
+.acv-scenes-stat{flex:1 1 100%;font-size:.84rem;line-height:1.55;color:var(--ink);background:var(--blue-soft);border-radius:8px;padding:6px 10px}
+.acv-scenes-stat[hidden]{display:none}
+/* pause: button, off-screen, reduced motion */
+.acv-scenes-paused .acv-scenes-svg *,.acv-scenes-off .acv-scenes-svg *{animation-play-state:paused!important}
+.acv-scenes-rm .acv-scenes-svg *{animation:none!important}
+@media (prefers-reduced-motion:reduce){.acv-scenes-root .acv-scenes-svg *{animation:none!important}}
+.acv-scenes-rev .acv-scenes-flow{animation-direction:reverse}
+.acv-scenes-idle .acv-scenes-flow{animation:none;opacity:0}
+.acv-scenes-still .acv-scenes-pipe:not(.acv-scenes-st-wat) .acv-scenes-flow{animation:none;opacity:.3}
+.acv-scenes-fillflow .acv-scenes-flow{animation:acv-scenes-mv calc(1s / var(--acv-sp)) linear infinite,acv-scenes-fadeout calc(.6s / var(--acv-sp)) calc(7s / var(--acv-sp)) forwards}
+@keyframes acv-scenes-fadeout{to{opacity:0}}
+/* rotating parts (fans, impeller, crank) */
+.acv-scenes-rot,.acv-scenes-crank{transform-box:view-box;animation:acv-scenes-rot calc(.8s / var(--acv-sp)) linear infinite}
+.acv-scenes-rot-x{animation-duration:calc(.6s / var(--acv-sp))}
+.acv-scenes-crank{animation-duration:calc(1.4s / var(--acv-sp))}
+/* side-view blade flicker */
+.acv-scenes-flick{transform-box:fill-box;transform-origin:center;animation:acv-scenes-flick calc(.28s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-flick{50%{transform:scaleY(.2)}}
+/* running compressor / motor */
+.acv-scenes-vib{animation:acv-scenes-vib calc(.18s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-vib{25%{transform:translate(.6px,-.3px)}50%{transform:translate(0,.4px)}75%{transform:translate(-.6px,-.2px)}}
+.acv-scenes-glow{fill:var(--orange);stroke:none;opacity:.1;animation:acv-scenes-glow calc(1.4s / var(--acv-sp)) ease-in-out infinite alternate;pointer-events:none}
+@keyframes acv-scenes-glow{to{opacity:.3}}
+.acv-scenes-wglow{animation:acv-scenes-wg calc(1.4s / var(--acv-sp)) ease-in-out infinite alternate}
+@keyframes acv-scenes-wg{from{opacity:.7}to{opacity:1}}
+.acv-scenes-coilon{fill:color-mix(in srgb,var(--orange) 45%,var(--surface));stroke:var(--orange);animation:acv-scenes-wg calc(1s / var(--acv-sp)) ease-in-out infinite alternate}
+/* air drifting along its arrow */
+.acv-scenes-drift{animation:acv-scenes-drift calc(1.8s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-drift{0%{transform:translateX(-6px);opacity:0}30%{opacity:1}75%{opacity:1}100%{transform:translateX(7px);opacity:0}}
+.acv-scenes-still .acv-scenes-air:not(.acv-scenes-keep) .acv-scenes-drift{animation:none;opacity:.25}
+/* frost on evaporators */
+.acv-scenes-frostg{pointer-events:none;opacity:.62}
+.acv-scenes-frost{fill:var(--sc-frost);stroke:color-mix(in srgb,var(--blue) 45%,transparent);stroke-width:1;stroke-dasharray:2 2}
+.acv-scenes-frostx{fill:none;stroke:var(--blue);stroke-width:.9;stroke-linecap:round;opacity:.7}
+.acv-scenes-f-grow{animation:acv-scenes-fgrow calc(12s / var(--acv-sp)) ease-out both}
+@keyframes acv-scenes-fgrow{from{opacity:0}to{opacity:.62}}
+.acv-scenes-f-melt{opacity:.22;animation:acv-scenes-fmelt calc(9s / var(--acv-sp)) ease-in both}
+@keyframes acv-scenes-fmelt{from{opacity:.75}to{opacity:0}}
+/* heaters on */
+.acv-scenes-hon{stroke:var(--orange);stroke-width:3;animation:acv-scenes-wg calc(.9s / var(--acv-sp)) ease-in-out infinite alternate}
+.acv-scenes-heatf.acv-scenes-hon{fill:color-mix(in srgb,var(--orange) 55%,var(--surface));stroke-width:1.8}
+/* water drops / flung droplets */
+.acv-scenes-drip,.acv-scenes-fling{fill:var(--sc-wat);stroke:none;opacity:0;animation:acv-scenes-drip calc(1.4s / var(--acv-sp)) ease-in infinite;pointer-events:none}
+.acv-scenes-fling{animation-duration:calc(.5s / var(--acv-sp));animation-timing-function:ease-out}
+.acv-scenes-rm .acv-scenes-drip,.acv-scenes-rm .acv-scenes-fling{opacity:.8}
+@keyframes acv-scenes-drip{0%{transform:translateY(0);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translateY(var(--dy,10px));opacity:0}}
+/* washer: water level / slosh / drum / laundry / belt */
+.acv-scenes-wl{transform-box:view-box}
+.acv-scenes-wl-fill{animation:acv-scenes-wfill calc(7s / var(--acv-sp)) ease-out both}
+@keyframes acv-scenes-wfill{from{transform:scaleY(.04)}to{transform:scaleY(1)}}
+.acv-scenes-wl-drain{transform:scaleY(.45);animation:acv-scenes-wdrain calc(6s / var(--acv-sp)) ease-in both}
+@keyframes acv-scenes-wdrain{from{transform:scaleY(1)}to{transform:scaleY(0)}}
+.acv-scenes-wavep{fill:none;stroke:var(--sc-wat);stroke-width:1.6;stroke-linecap:round}
+.acv-scenes-slosh{animation:acv-scenes-slosh calc(1.2s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-slosh{to{transform:translateX(20px)}}
+.acv-scenes-pm-wash,.acv-scenes-tm-wash{animation:acv-scenes-agit calc(4s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-agit{0%{transform:translateY(0)}40%{transform:translateY(48px)}50%{transform:translateY(48px)}90%{transform:translateY(0)}100%{transform:translateY(0)}}
+.acv-scenes-tm-wash{animation-name:acv-scenes-agit14}
+@keyframes acv-scenes-agit14{0%{transform:translateY(0)}40%{transform:translateY(28px)}50%{transform:translateY(28px)}90%{transform:translateY(0)}100%{transform:translateY(0)}}
+.acv-scenes-pm-spin{animation:acv-scenes-scroll24 calc(.12s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-scroll24{to{transform:translateY(24px)}}
+.acv-scenes-tm-spin{animation:acv-scenes-scroll14 calc(.1s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-scroll14{to{transform:translateY(14px)}}
+.acv-scenes-cloth-a{fill:color-mix(in srgb,var(--orange) 35%,var(--surface));stroke:var(--muted);stroke-width:1.2}
+.acv-scenes-clothb{fill:color-mix(in srgb,var(--blue) 35%,var(--surface));stroke:var(--muted);stroke-width:1.2}
+.acv-scenes-cl-wash{animation:acv-scenes-tumble calc(4s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-tumble{0%,100%{transform:translate(0,0)}35%{transform:translate(14px,-120px) rotate(8deg)}50%{transform:translate(18px,-128px)}68%{transform:translate(6px,-6px)}75%{transform:translate(4px,0)}}
+.acv-scenes-cl-top{transform-box:fill-box;transform-origin:center;transform:translateY(-189px) scaleY(-1)}
+.acv-scenes-rindbg{fill:color-mix(in srgb,var(--surface) 85%,transparent);stroke:var(--line);stroke-width:1}
+.acv-scenes-rindp{fill:none;stroke:var(--blue);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.acv-scenes-rind{transform-box:view-box}
+.acv-scenes-ri-wash{animation:acv-scenes-agitr calc(4s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-agitr{0%{transform:rotate(0)}40%{transform:rotate(300deg)}50%{transform:rotate(300deg)}90%{transform:rotate(0)}100%{transform:rotate(0)}}
+.acv-scenes-ri-spin{animation:acv-scenes-rot calc(.35s / var(--acv-sp)) linear infinite}
+.acv-scenes-beltmv{fill:none;stroke:var(--surface);stroke-width:1.4;stroke-dasharray:3 9;animation:acv-scenes-mv calc(.5s / var(--acv-sp)) linear infinite}
+.acv-scenes-bm-wash{animation:acv-scenes-mvback calc(4s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-mvback{0%{stroke-dashoffset:0}40%{stroke-dashoffset:-60}50%{stroke-dashoffset:-60}90%{stroke-dashoffset:0}100%{stroke-dashoffset:0}}
+.acv-scenes-bm-spin{animation-duration:calc(.15s / var(--acv-sp))}
+/* compressor: electric current, PTC heating, piston, valves, oil */
+.acv-scenes-cur{fill:none;stroke:var(--warn);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:2 9;animation:acv-scenes-mv calc(.7s / var(--acv-sp)) linear infinite;pointer-events:none}
+.acv-scenes-cst{stroke:var(--orange);animation:acv-scenes-mv calc(.7s / var(--acv-sp)) linear infinite,acv-scenes-cst calc(6s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-cst{0%,14%{opacity:1}18%,100%{opacity:0}}
+.acv-scenes-ptchot{fill:var(--orange);stroke:none;opacity:.35;pointer-events:none;animation:acv-scenes-ptc calc(6s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-ptc{0%,6%{opacity:0}20%,96%{opacity:.5}100%{opacity:0}}
+.acv-scenes-pist{animation:acv-scenes-pist calc(1.4s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-pist{0%,100%{transform:translateX(-8px)}50%{transform:translateX(28px)}}
+.acv-scenes-rod{transform-box:view-box;animation:acv-scenes-rod calc(1.4s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-rod{0%,100%{transform:scaleX(.833)}50%{transform:scaleX(1.583)}}
+.acv-scenes-cylgas{transform-box:view-box;animation:acv-scenes-cylg calc(1.4s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-cylg{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.08)}}
+.acv-scenes-cylg{fill:color-mix(in srgb,var(--sc-vap) 45%,var(--surface));animation:acv-scenes-cylc calc(1.4s / var(--acv-sp)) ease-in-out infinite}
+@keyframes acv-scenes-cylc{0%,100%{fill:color-mix(in srgb,var(--sc-vap) 45%,var(--surface))}45%{fill:color-mix(in srgb,var(--sc-hot) 70%,var(--surface))}}
+.acv-scenes-reedl{stroke:var(--ink);stroke-width:2;stroke-linecap:round}
+.acv-scenes-reed{transform-box:view-box}
+.acv-scenes-rs{animation:acv-scenes-rs calc(1.4s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-rs{0%,4%,58%,100%{transform:rotate(0)}12%,48%{transform:rotate(28deg)}}
+.acv-scenes-rd{animation:acv-scenes-rd calc(1.4s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-rd{0%,34%,54%,100%{transform:rotate(0)}40%,48%{transform:rotate(30deg)}}
+.acv-scenes-rbars{animation:acv-scenes-rb calc(.35s / var(--acv-sp)) linear infinite}
+@keyframes acv-scenes-rb{to{transform:translateX(8px)}}
+.acv-scenes-oilup{fill:none;stroke:color-mix(in srgb,var(--warn) 80%,var(--ink));stroke-width:2;stroke-dasharray:3 7;animation:acv-scenes-mv calc(.9s / var(--acv-sp)) linear infinite;pointer-events:none}
+/* reduced motion: one static "frame" per step button press */
+.acv-scenes-rm .acv-scenes-flow,.acv-scenes-rm .acv-scenes-cur,.acv-scenes-rm .acv-scenes-oilup{stroke-dashoffset:calc(var(--acv-k,0) * -4px)}
+.acv-scenes-rm .acv-scenes-rot,.acv-scenes-rm .acv-scenes-crank{transform:rotate(calc(var(--acv-k,0) * 30deg))}
+.acv-scenes-rm.acv-scenes-k1 .acv-scenes-pist{transform:translateX(28px)}
+.acv-scenes-rm.acv-scenes-k1 .acv-scenes-rod{transform:scaleX(1.583)}
+.acv-scenes-rm.acv-scenes-k1 .acv-scenes-cylgas{transform:scaleX(.08)}
+.acv-scenes-rm.acv-scenes-k1 .acv-scenes-rd{transform:rotate(30deg)}
+.acv-scenes-rm:not(.acv-scenes-k1) .acv-scenes-rs{transform:rotate(28deg)}
+.acv-scenes-rm .acv-scenes-perfmv,.acv-scenes-rm .acv-scenes-rbars{transform:translateY(calc(var(--acv-k,0) * 6px))}
+.acv-scenes-rm .acv-scenes-rbars{transform:translateX(calc(var(--acv-k,0) * 2px))}
+.acv-scenes-rm .acv-scenes-rind{transform:rotate(calc(var(--acv-k,0) * 45deg))}
+/* selected part: pulsing ring on its badge */
+.acv-scenes-ring{fill:none;stroke:var(--orange);stroke-width:2;opacity:0;transform-box:fill-box;transform-origin:center;pointer-events:none}
+.acv-scenes-badge.acv-scenes-on .acv-scenes-ring{animation:acv-scenes-ring calc(1.6s / var(--acv-sp)) ease-out infinite}
+@keyframes acv-scenes-ring{0%{transform:scale(1);opacity:.85}100%{transform:scale(1.9);opacity:0}}
+.acv-scenes-rm .acv-scenes-badge.acv-scenes-on .acv-scenes-ring{opacity:.8;transform:scale(1.3)}

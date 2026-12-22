@@ -80,6 +80,7 @@ function lessonView() {
   const vis = (l.visuals || []).filter((v) => !VIZ_OK() || window.ACV.W[v.w]);
   const body = l.body_ar || [];
   // slides: one per paragraph, with the visuals placed at that paragraph; then key points
+  const intro = vis.filter((v) => v.at === "intro");
   const slides = body.map((t, i) => ({ t, v: vis.filter((v) => (v.at == null ? 0 : v.at) === i) }));
   const practice = vis.filter((v) => v.at === "practice" || (typeof v.at === "number" && v.at >= body.length));
   const list = (t, arr, cls) => (arr || []).length ? `<div class="ac-box ${cls}"><b>${t}</b><ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
@@ -89,6 +90,7 @@ function lessonView() {
     <article class="ac-lesson"><div class="stat">الدرس ${idx + 1} من ${c.lessons.length}${l.minutes ? ` · ${l.minutes} دقيقة` : ""}${p && p.passed ? " · ✓ ناجح" : ""}</div><h2>${esc(l.title_ar)}</h2>
       <nav class="ac-secs" role="tablist">${secs.map(([k, t], i) => `<button type="button" role="tab" class="ac-sec" data-sec="${k}" aria-selected="${i === 0}">${t}</button>`).join("")}</nav>
       <section class="ac-pane" data-pane="learn">
+        ${intro.length ? `<div class="ac-intro">${intro.map(vizBlock).join("")}</div>` : ""}
         <div class="ac-deck">${slides.map((sl, i) => `<div class="ac-slide" data-i="${i}" ${i ? "hidden" : ""}><p class="ac-lead">${esc(sl.t)}</p>${sl.v.map(vizBlock).join("")}</div>`).join("")}
           <div class="ac-slide" data-i="${slides.length}" ${slides.length ? "hidden" : ""}>${list("🔑 نقاط يجب حفظها", l.key_points, "key")}<div class="ac-two">${list("🧰 العدّة", l.tools, "tools")}${list("⚠️ السلامة", l.safety, "safe")}</div>${list("❌ أخطاء شائعة عند المعلمين", l.mistakes, "bad")}
             ${guides.length ? `<div class="ac-box"><b>📚 أدلة مرتبطة في المكتبة</b><div class="bar">${guides.map((g) => `<button class="btn ghost sm" type="button" data-guide="${esc(g.id)}">${esc(g.title_ar)}</button>`).join("")}</div></div>` : ""}</div></div>
@@ -125,7 +127,7 @@ function lessonView() {
   $('[data-sl="1"]', art).addEventListener("click", () => { if (cur === n - 1) { show(secs[1][0]); return; } slide(cur + 1); $(".ac-secs", art).scrollIntoView({ behavior: "smooth", block: "start" }); });
   let x0 = null; deck.addEventListener("touchstart", (e) => { if (e.target.closest(".ac-viz")) { x0 = null; return; } x0 = e.touches[0].clientX; }, { passive: true });
   deck.addEventListener("touchend", (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 60) slide(cur + (dx > 0 ? 1 : -1)); x0 = null; });
-  slide(0);
+  slide(0); if (intro.length) mountViz($(".ac-intro", art));
 }
 
 function quiz(c, l, nx) {

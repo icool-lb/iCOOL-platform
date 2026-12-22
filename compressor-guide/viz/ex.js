@@ -50,6 +50,60 @@
   }
   const alive = (host) => host.isConnected;
 
+  /* ---------- motion helpers (v3) ---------- */
+  const canAnim = (el) => !reduce() && el && typeof el.animate === "function";
+  // off-screen flag for rAF loops (resume callback when it scrolls back into view)
+  function watchVis(host, onShow) {
+    if (!window.IntersectionObserver) return;
+    const io = new IntersectionObserver((es) => { const was = host._exOff; host._exOff = !es[es.length - 1].isIntersecting; if (was && !host._exOff && onShow) onShow(); });
+    io.observe(host);
+  }
+  // small, tasteful success burst (14 particles, ~0.9 s) anchored on an element
+  const BURST_C = ["var(--blue)", "var(--orange)", "var(--ok)", "var(--warn)"];
+  function burst(anchor) {
+    if (!canAnim(anchor) || !anchor.isConnected) return;
+    const layer = h("span", "acv-ex-burst", null, { "aria-hidden": "true" });
+    anchor.appendChild(layer);
+    for (let i = 0; i < 14; i++) {
+      const pc = h("i", "acv-ex-bp" + (i % 3 === 0 ? " acv-ex-bpr" : ""));
+      pc.style.background = BURST_C[i % 4];
+      layer.appendChild(pc);
+      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.4, d = 38 + Math.random() * 34;
+      const dx = Math.cos(a) * d, dy = Math.sin(a) * d * 0.7 - 12;
+      pc.animate([{ transform: "translate(-50%,-50%) scale(.4)", opacity: 1 }, { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${(Math.random() * 300) | 0}deg) scale(1)`, opacity: 1, offset: 0.55 }, { transform: `translate(calc(-50% + ${dx * 1.1}px), calc(-50% + ${dy + 26}px)) rotate(${(Math.random() * 500) | 0}deg) scale(.8)`, opacity: 0 }], { duration: 850 + Math.random() * 250, easing: "cubic-bezier(.2,.7,.4,1)", fill: "forwards" });
+    }
+    setTimeout(() => layer.remove(), 1300);
+  }
+  const okBadge = () => `<span class="acv-ex-okpop" aria-hidden="true">✓</span>`;
+  // FLIP: remember positions of keyed children, then animate them from old to new place
+  function flipFirst(box) { const m = {}; box.querySelectorAll("[data-k]").forEach((e) => { m[e.dataset.k] = e.getBoundingClientRect().top; }); return m; }
+  function flipPlay(box, first, hiKey) {
+    if (reduce()) return;
+    box.querySelectorAll("[data-k]").forEach((e) => {
+      const old = first[e.dataset.k]; if (old == null || typeof e.animate !== "function") return;
+      const dy = old - e.getBoundingClientRect().top; if (Math.abs(dy) < 1) return;
+      const hi = e.dataset.k === String(hiKey);
+      e.animate(hi ? [{ transform: `translateY(${dy}px) scale(1.03)`, boxShadow: "0 8px 18px rgba(0,0,0,.18)", zIndex: 2 }, { transform: "none", boxShadow: "0 0 0 rgba(0,0,0,0)", zIndex: 2 }]
+        : [{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: hi ? 380 : 300, easing: hi ? "cubic-bezier(.2,.9,.3,1.12)" : "cubic-bezier(.2,.8,.2,1)" });
+    });
+  }
+  // count the big number of a result from its previous value (keeps the string format: commas, ranges)
+  const NUMR = /-?\d[\d,]*(?:\.\d+)?/g;
+  function rollText(el, prev) {
+    if (!el || reduce() || !prev) return;
+    const str = el.textContent, a = prev.match(NUMR), b = str.match(NUMR);
+    if (!a || !b || a.length !== b.length || prev.replace(NUMR, "#") !== str.replace(NUMR, "#") || prev === str) return;
+    const from = a.map((x) => +x.replace(/,/g, "")), to = b.map((x) => +x.replace(/,/g, "")), dec = b.map((x) => (x.split(".")[1] || "").length), com = b.map((x) => x.includes(","));
+    const parts = str.replace(NUMR, "#").split("#"), t0 = performance.now(), D = 420;
+    const fmtN = (v, i) => (com[i] ? v.toLocaleString("en-US", { minimumFractionDigits: dec[i], maximumFractionDigits: dec[i] }) : v.toFixed(dec[i]));
+    (function fr() {
+      if (!el.isConnected || el.textContent === "") return;
+      const k = Math.min(1, (performance.now() - t0) / D), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = k >= 1 ? str : parts.reduce((s, p, i) => s + p + (i < to.length ? fmtN(from[i] + (to[i] - from[i]) * e, i) : ""), "");
+      if (k < 1) requestAnimationFrame(fr);
+    })();
+  }
+
   /* ================================================================
      1) ORDER — رتّب الخطوات
      ================================================================ */
@@ -113,7 +167,7 @@
       let order = range(n);
       const reshuffle = () => { let t = 0; do { order = shuffle(range(n)); } while (n > 2 && ++t < 20 && order.some((v, i) => v === i) && order.filter((v, i) => v === i).length > n / 3); };
       reshuffle();
-      let sel = -1, checked = false, moved = -1;
+      let sel = -1, checked = false, moved = -1, fresh = false;
       const list = h("ol", "acv-ex-olist"); host.appendChild(list);
       const bar = h("div", "acv-ex-bar"); host.appendChild(bar);
       const out = infoBox(host);
@@ -122,15 +176,17 @@
 
       function move(from, to) {
         if (from === to || to < 0 || to >= n) return;
+        const first = flipFirst(list);
         const [it] = order.splice(from, 1); order.splice(to, 0, it);
-        moved = to; checked = false; sel = -1; draw();
+        moved = to; checked = false; sel = -1; draw(); flipPlay(list, first, it);
         const f = list.querySelector(`[data-pos="${to}"] .acv-ex-omain`); if (f) f.focus({ preventScroll: true });
       }
       function draw() {
         list.innerHTML = "";
         order.forEach((it, pos) => {
           const ok = it === pos;
-          const li = h("li", "acv-ex-ocard" + (sel === pos ? " acv-ex-sel" : "") + (checked ? (ok ? " acv-ex-okc" : " acv-ex-badc") : "") + (moved === pos && !reduce() ? " acv-ex-moved" : ""), null, { "data-pos": pos });
+          const li = h("li", "acv-ex-ocard" + (sel === pos ? " acv-ex-sel" : "") + (checked ? (ok ? " acv-ex-okc" : " acv-ex-badc") : "") + (fresh && !reduce() ? " acv-ex-chk" : "") + (moved === pos && !reduce() ? " acv-ex-moved" : ""), null, { "data-pos": pos, "data-k": it });
+          if (fresh) li.style.animationDelay = pos * 70 + "ms"; // results ripple down the list
           const main = h("button", "acv-ex-omain", `<span class="acv-ex-onum">${pos + 1}</span><span class="acv-ex-otxt">${esc(items[it])}${checked ? `<span class="acv-ex-owhy">${ok ? "✓ " : `✗ مكانها الصحيح: ${num(it + 1)} — `}${esc(explain[it] || "")}</span>` : ""}</span>`, { type: "button", "aria-pressed": sel === pos ? "true" : "false", "aria-label": `الخطوة في المكان ${pos + 1}: ${items[it]}` });
           main.addEventListener("click", () => {
             if (sel === -1) { sel = pos; draw(); const f = list.querySelector(`[data-pos="${pos}"] .acv-ex-omain`); if (f) f.focus({ preventScroll: true }); msg("الآن اضغط المكان الذي تريد نقل البطاقة إليه.", "blue"); }
@@ -143,17 +199,17 @@
           ctl.append(up, dn);
           li.append(main, ctl); list.appendChild(li);
         });
-        moved = -1;
+        moved = -1; fresh = false;
       }
       bar.append(
         btn("تحقق", "acv-ex-pri", () => {
-          checked = true; sel = -1; draw();
+          checked = true; sel = -1; fresh = true; draw();
           const good = order.filter((v, i) => v === i).length;
-          if (good === n) msg(`ممتاز! كل الخطوات (${num(n)}) في مكانها الصحيح.`, "ok");
+          if (good === n) { msg(`${okBadge()} ممتاز! كل الخطوات (${num(n)}) في مكانها الصحيح.`, "ok"); setTimeout(() => burst(out), Math.min(900, n * 70)); }
           else msg(`${num(good + " / " + n)} في المكان الصحيح. البطاقات الحمراء تحتاج نقل — اقرأ السبب تحت كل بطاقة.`, good >= n / 2 ? "warn" : "bad");
         }),
-        btn("اعرض الحل", "", () => { order = range(n); checked = true; sel = -1; draw(); msg("هذا هو الترتيب الصحيح مع سبب كل خطوة.", "ok"); }),
-        btn("خلط من جديد", "", () => { reshuffle(); checked = false; sel = -1; draw(); msg("رتّب البطاقات من أول خطوة (1) إلى آخر خطوة.", "blue"); })
+        btn("اعرض الحل", "", () => { const first = flipFirst(list); order = range(n); checked = true; sel = -1; draw(); flipPlay(list, first); msg("هذا هو الترتيب الصحيح مع سبب كل خطوة.", "ok"); }),
+        btn("خلط من جديد", "", () => { const first = flipFirst(list); reshuffle(); checked = false; sel = -1; draw(); flipPlay(list, first); msg("رتّب البطاقات من أول خطوة (1) إلى آخر خطوة.", "blue"); })
       );
       draw();
     },
@@ -193,7 +249,24 @@
       head(host, src.title || p.title || "صِل المصطلح بمعناه", "اضغط مصطلحاً ثم اضغط المعنى المناسب له (أو العكس).");
       const terms = h("div", "acv-ex-mterms", null, { role: "group", "aria-label": "المصطلحات" });
       const means = h("div", "acv-ex-mmeans", null, { role: "group", "aria-label": "المعاني" });
-      host.append(terms, means);
+      const wrap = h("div", "acv-ex-mwrap"); wrap.append(terms, means); host.appendChild(wrap);
+      const lines = S("svg", { class: "acv-ex-mlines", "aria-hidden": "true" }, wrap);
+      // draws a connector from the term to its meaning, then fades it (the colour badge stays)
+      function link(i) {
+        const tb = terms.querySelector(`[data-i="${i}"]`), mb = means.querySelector(`[data-i="${i}"]`);
+        [tb, mb].forEach((b) => b && b.classList.add("acv-ex-hitok"));
+        if (reduce() || !tb || !mb) return;
+        const W = wrap.getBoundingClientRect(), a = tb.getBoundingClientRect(), b = mb.getBoundingClientRect();
+        const x1 = a.left + a.width / 2 - W.left, y1 = a.bottom - W.top, x2 = b.right - 18 - W.left, y2 = b.top - W.top;
+        const pth = S("path", { d: `M${x1} ${y1} C${x1} ${y1 + 40} ${x2} ${y2 - 40} ${x2} ${y2}`, pathLength: "1", class: "acv-ex-mline acv-ex-c" + colorOf[i] }, lines);
+        const dot = S("circle", { cx: x2, cy: y2, r: 4, class: "acv-ex-mdot acv-ex-c" + colorOf[i] }, lines);
+        if (typeof pth.animate === "function") {
+          pth.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 420, easing: "cubic-bezier(.3,.8,.3,1)", fill: "forwards" });
+          const fade = [{ opacity: 1 }, { opacity: 0 }], fo = { duration: 500, delay: 1100, fill: "forwards" };
+          pth.animate(fade, fo); dot.animate(fade, fo);
+        }
+        setTimeout(() => { pth.remove(); dot.remove(); }, 1700);
+      }
       const bar = h("div", "acv-ex-bar"); host.appendChild(bar);
       const out = infoBox(host);
       let tOrder, mOrder, selT, selM, done, mistakes, colorOf;
@@ -203,9 +276,8 @@
         if (selT === selM) {
           colorOf[selT] = done.size % 5; done.add(selT);
           out.innerHTML = `✓ <b dir="ltr">${esc(pairs[selT][0])}</b>: ${esc(pairs[selT][1])}`; setTone(out, "ok");
-          const a = selT; selT = selM = -1; draw();
-          if (done.size === n) { out.innerHTML = `أحسنت! أنهيت كل الأزواج${mistakes ? ` مع ${num(mistakes)} ${mistakes === 1 ? "خطأ" : "أخطاء"}` : " بدون أي خطأ"}.`; setTone(out, mistakes ? "warn" : "ok"); }
-          void a;
+          const a = selT; selT = selM = -1; draw(); link(a);
+          if (done.size === n) { out.innerHTML = `${mistakes ? "" : okBadge()} أحسنت! أنهيت كل الأزواج${mistakes ? ` مع ${num(mistakes)} ${mistakes === 1 ? "خطأ" : "أخطاء"}` : " بدون أي خطأ"}.`; setTone(out, mistakes ? "warn" : "ok"); setTimeout(() => burst(out), 450); }
         } else {
           mistakes++;
           const tb = terms.querySelector(`[data-i="${selT}"]`), mb = means.querySelector(`[data-i="${selM}"]`);
@@ -297,12 +369,17 @@
       host.append(crumbs, card, bar);
       let path = []; // [{id, choice}]
       let cur = src.start;
-      function go(id) { cur = id; draw(); const f = card.querySelector("button, .acv-ex-tq"); if (f && f.focus) f.focus({ preventScroll: true }); }
+      let dir = 1; // +1 forward, −1 back (slide direction)
+      function go(id, d) { dir = d || 1; cur = id; draw(); const f = card.querySelector("button, .acv-ex-tq"); if (f && f.focus) f.focus({ preventScroll: true }); }
       function draw() {
         crumbs.innerHTML = "";
+        const isEnd = nodes[cur] && nodes[cur].end;
         path.forEach((s, i) => {
-          const b = h("button", "acv-ex-crumb", `<span class="acv-ex-cn">${i + 1}</span>${esc(s.choice)}`, { type: "button", "aria-label": `ارجع إلى السؤال ${i + 1}` });
-          b.addEventListener("click", () => { path = path.slice(0, i); go(s.id); });
+          if (i) crumbs.appendChild(h("span", "acv-ex-carr", "←", { "aria-hidden": "true" }));
+          const last = i === path.length - 1;
+          const b = h("button", "acv-ex-crumb" + (isEnd && !reduce() ? " acv-ex-trail" : last && dir > 0 && !reduce() ? " acv-ex-cnew" : ""), `<span class="acv-ex-cn">${i + 1}</span>${esc(s.choice)}`, { type: "button", "aria-label": `ارجع إلى السؤال ${i + 1}: ${s.choice}` });
+          if (isEnd) b.style.animationDelay = i * 140 + "ms"; // the path lights up step by step
+          b.addEventListener("click", () => { path = path.slice(0, i); go(s.id, -1); });
           crumbs.appendChild(b);
         });
         crumbs.hidden = !path.length;
@@ -314,6 +391,7 @@
           card.className = "acv-ex-tcard acv-ex-tend acv-ex-t-" + tone;
           const icon = { ok: "✓", bad: "✗", warn: "!" }[tone] || "!";
           card.innerHTML = `<div class="acv-ex-tverd"><span class="acv-ex-tico">${icon}</span><span>${esc(nd.verdict)}</span></div><div class="acv-ex-tact"><b>الإجراء:</b> ${esc(nd.action || "")}</div>`;
+          if (canAnim(card)) card.animate([{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: Math.min(path.length, 8) * 140, easing: "cubic-bezier(.3,1.3,.5,1)", fill: "backwards" });
         } else {
           card.className = "acv-ex-tcard";
           card.appendChild(h("div", "acv-ex-tstep", `سؤال ${num(path.length + 1)}`));
@@ -321,11 +399,12 @@
           const opts = h("div", "acv-ex-topts");
           (nd.options || []).forEach((o) => opts.appendChild(btn(esc(o.t), "acv-ex-topt", () => { path.push({ id: cur, choice: o.t }); go(o.next); })));
           card.appendChild(opts);
+          if (canAnim(card)) card.animate([{ opacity: 0, transform: `translateX(${dir > 0 ? -18 : 18}px)` }, { opacity: 1, transform: "none" }], { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" });
         }
         back.disabled = !path.length;
       }
-      const back = btn("رجوع خطوة", "", () => { const s = path.pop(); if (s) go(s.id); });
-      bar.append(back, btn("ابدأ من جديد", "", () => { path = []; go(src.start); }));
+      const back = btn("رجوع خطوة", "", () => { const s = path.pop(); if (s) go(s.id, -1); });
+      bar.append(back, btn("ابدأ من جديد", "", () => { path = []; go(src.start, -1); }));
       draw();
     },
   });
@@ -368,10 +447,11 @@
       const upd = () => { cnt.innerHTML = `كشفت ${num(open.size + " / " + cards.length)}`; };
       const els = cards.map((c, i) => {
         const b = h("button", "acv-ex-rcard" + (reduce() ? " acv-ex-nomo" : ""), `<span class="acv-ex-rin"><span class="acv-ex-rface acv-ex-rfront"><span class="acv-ex-rq">؟</span>${esc(c[0])}</span><span class="acv-ex-rface acv-ex-rback">${esc(c[1])}</span></span>`, { type: "button", "aria-pressed": "false", "aria-label": c[0] });
-        b.addEventListener("click", () => { const on = !open.has(i); on ? open.add(i) : open.delete(i); b.classList.toggle("acv-ex-flip", on); b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", on ? c[1] : c[0]); upd(); });
+        b.addEventListener("click", () => { b.style.transitionDelay = ""; b.querySelector(".acv-ex-rin").style.transitionDelay = ""; const on = !open.has(i); on ? open.add(i) : open.delete(i); b.classList.toggle("acv-ex-flip", on); b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", on ? c[1] : c[0]); upd(); if (on && open.size === cards.length && !celebrated) { celebrated = true; setTimeout(() => burst(bar), 350); } });
         grid.appendChild(b); return b;
       });
-      const setAll = (on) => { els.forEach((b, i) => { on ? open.add(i) : open.delete(i); b.classList.toggle("acv-ex-flip", on); b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", cards[i][on ? 1 : 0]); }); upd(); };
+      let celebrated = false;
+      const setAll = (on) => { let k = 0; els.forEach((b, i) => { if (open.has(i) !== on) b.querySelector(".acv-ex-rin").style.transitionDelay = (k++ * 80) + "ms"; on ? open.add(i) : open.delete(i); b.classList.toggle("acv-ex-flip", on); b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", cards[i][on ? 1 : 0]); }); upd(); }; // cascade flip
       bar.append(btn("اكشف الكل", "", () => setAll(true)), btn("أخفِ الكل", "", () => setAll(false)), cnt);
       upd();
     },
@@ -576,6 +656,7 @@
             form.appendChild(row);
           });
         }
+        let prevNum = null;
         function compute() {
           let r;
           try { r = def.calc(v); } catch (e) { r = null; }
@@ -584,7 +665,7 @@
           if (r.big) {
             html += `<div class="acv-ex-rlab" dir="ltr">${esc(r.main[0])}</div><div class="acv-ex-ugrid">` + r.big.map((x) => `<div class="acv-ex-ucell"><b dir="ltr">${esc(x[1])}</b><span dir="ltr">${esc(x[0])}</span></div>`).join("") + "</div>";
           } else {
-            html += `<div class="acv-ex-rmain"><span class="acv-ex-rlab">${esc(r.main[0])}</span><span class="acv-ex-rval" dir="ltr">${esc(r.main[1])}<small> ${esc(r.main[2])}</small></span></div>`;
+            html += `<div class="acv-ex-rmain"><span class="acv-ex-rlab">${esc(r.main[0])}</span><span class="acv-ex-rval" dir="ltr"><span class="acv-ex-rnum">${esc(r.main[1])}</span><small> ${esc(r.main[2])}</small></span></div>`;
             if (r.rows && r.rows.length) html += `<div class="acv-ex-rrows">` + r.rows.map((x) => `<div><span>${esc(x[0])}</span><b dir="ltr">${esc(x[1])}</b></div>`).join("") + "</div>";
           }
           if (r.parts) {
@@ -593,7 +674,11 @@
           }
           (r.warns || []).forEach((w) => { html += `<div class="acv-ex-warn">⚠ ${esc(w)}</div>`; });
           if (r.note) html += `<div class="acv-ex-note">${esc(r.note)}</div>`;
+          const firstRun = prevNum == null;
           res.innerHTML = html; setTone(res, r.tone || "blue");
+          const rn = res.querySelector(".acv-ex-rnum");
+          if (rn) { const now = rn.textContent; rollText(rn, prevNum); prevNum = now; } else prevNum = "";
+          if (firstRun && !reduce()) res.querySelectorAll(".acv-ex-pbar i").forEach((b, i) => { if (b.animate) b.animate([{ transform: "scaleX(0)" }, { transform: "none" }], { duration: 600, delay: i * 90, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }); });
         }
         drawForm(); compute();
       }
@@ -878,7 +963,8 @@
       bar.append(play, btn("⟲ من البداية", "", () => { pos = 0; draw(); }), clock);
       host.appendChild(bar);
       const card = h("div", "acv-ex-pcard", null, { "aria-live": "polite" }); host.appendChild(card);
-      let pos = 0, running = false, last = 0, raf = 0, lastPh = -1, stepT = 0;
+      let pos = 0, running = false, last = 0, raf = 0, lastPh = -1, stepT = 0, drawn = false, parked = false;
+      watchVis(host, () => { if (running && parked) { parked = false; last = performance.now(); raf = requestAnimationFrame(tick); } });
       const CYCLE_MS = 22000;
       function phaseAt(x) { for (let i = phases.length - 1; i >= 0; i--) if (x >= starts[i]) return i; return 0; }
       function draw() {
@@ -888,24 +974,30 @@
         head_.style.right = (pos * 100).toFixed(2) + "%";
         sl.value = Math.round(pos * 1000);
         clock.textContent = `${hm(realT)} / ${hm(total)}`;
-        [...track.querySelectorAll(".acv-ex-tseg")].forEach((s, k) => s.classList.toggle("acv-ex-cur", k === i));
+        [...track.querySelectorAll(".acv-ex-tseg")].forEach((s, k) => { s.classList.toggle("acv-ex-cur", k === i); s.classList.toggle("acv-ex-past", k < i); if (k === i) s.style.setProperty("--p", (frac * 100).toFixed(1) + "%"); });
         [...legend.children].forEach((s, k) => s.classList.toggle("acv-ex-cur", k === i));
         if (i !== lastPh) {
           lastPh = i;
           const chips = pnames.map((n) => { const v = ph.parts ? ph.parts[n] : 0; const onv = v === 1 || v === true || (typeof v === "string" && v); return `<span dir="ltr" class="acv-ex-chip ${onv ? "acv-ex-chon" : ""}"><bdi dir="ltr">${esc(n)}</bdi>: <b>${v === 1 || v === true ? "ON" : v ? esc(v) : "OFF"}</b></span>`; }).join("");
           card.innerHTML = `<div class="acv-ex-ptitle acv-ex-k-${ph.color || "blue"}"><span class="acv-ex-pdot"></span>${esc(ph.name)} <small dir="ltr">${esc(ph.range || hm(ph.mins))}</small></div><div class="acv-ex-pnote">${esc(ph.note || "")}</div>${chips ? `<div class="acv-ex-chips">${chips}</div>` : ""}`;
+          if (canAnim(card) && drawn) { // new phase: card slides in, parts that switch ON pop
+            card.animate([{ opacity: 0.2, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" });
+            card.querySelectorAll(".acv-ex-chon").forEach((c, k) => c.animate([{ transform: "scale(.7)" }, { transform: "scale(1.08)", offset: 0.6 }, { transform: "none" }], { duration: 380, delay: 80 + k * 60, fill: "backwards" }));
+          }
+          drawn = true;
         }
       }
       function tick(t) {
         if (!alive(host)) { running = false; return; }
         if (!running) return;
+        if (host._exOff) { parked = true; return; } // off-screen: stop the rAF, resumes when visible
         const dt = Math.min(100, t - last); last = t;
         if (reduce()) { stepT += dt; if (stepT > 1600) { stepT = 0; const i = phaseAt(pos); pos = starts[(i + 1) % phases.length] + 0.0001; } }
         else { pos += dt / CYCLE_MS; if (pos >= 1) pos -= 1; }
         draw(); raf = requestAnimationFrame(tick);
       }
-      function start() { running = true; play.textContent = "❚❚ إيقاف"; last = performance.now(); stepT = 0; raf = requestAnimationFrame(tick); }
-      function stop() { running = false; cancelAnimationFrame(raf); play.textContent = "▶ تشغيل"; }
+      function start() { running = true; parked = false; track.classList.add("acv-ex-run"); play.textContent = "❚❚ إيقاف"; last = performance.now(); stepT = 0; raf = requestAnimationFrame(tick); }
+      function stop() { running = false; cancelAnimationFrame(raf); track.classList.remove("acv-ex-run"); play.textContent = "▶ تشغيل"; }
       sl.addEventListener("input", () => { stop(); pos = Math.min(0.9999, sl.value / 1000); draw(); });
       draw();
     },
@@ -953,7 +1045,9 @@
       S("path", { d: arcD(0, 120, gr), class: "acv-ex-gtrack" }, gG);
       const band = S("path", { d: "", class: "acv-ex-gband" }, gG);
       [0, 30, 60, 90, 120].forEach((v) => { const [x1, y1] = pol(v, gr - 9), [x2, y2] = pol(v, gr + 2); S("line", { x1, y1, x2, y2, class: "acv-ex-gtick" }, gG); const [tx, ty] = pol(v, gr - 20); T(gG, tx, ty + 4, String(v), { class: "acv-ex-gnum", "text-anchor": "middle" }); });
-      const needle = S("line", { x1: gx, y1: gy, x2: gx, y2: gy - gr + 6, class: "acv-ex-needle" }, gG);
+      const needle = S("line", { x1: gx, y1: gy, x2: gx, y2: gy - gr + 6, class: "acv-ex-needle" + (reduce() ? "" : " acv-ex-nanim") }, gG);
+      needle.style.transformOrigin = `${gx}px ${gy}px`;
+      const clickT = T(svg, gx, gy - gr - 12, "", { class: "acv-ex-click", "text-anchor": "middle" });
       S("circle", { cx: gx, cy: gy, r: 5, class: "acv-ex-hub" }, gG);
       T(gG, gx, gy + 20, "N·m", { class: "acv-ex-gnum", "text-anchor": "middle" });
       const bigT = T(svg, 190, 36, "", { class: "acv-ex-tqbig", "text-anchor": "middle" });
@@ -966,11 +1060,18 @@
       pr.appendChild(sl); host.appendChild(pr);
       const out = infoBox(host);
       let tryV = null;
-      function setNeedle(v) { const [x, y] = pol(Math.max(0, Math.min(120, v)), gr - 6); needle.setAttribute("x2", x.toFixed(1)); needle.setAttribute("y2", y.toFixed(1)); }
+      function setNeedle(v) { needle.style.transform = `rotate(${((Math.max(0, Math.min(120, v)) - 60) * 1.5).toFixed(1)}deg)`; } // spring-like overshoot via CSS
+      let prevZone = null;
+      function feedback(z) { // torque-wrench "click" when entering the band; red jolt when over-tightened
+        if (z === prevZone) return; const was = prevZone; prevZone = z;
+        if (!canAnim(svg) || z == null) return; void was;
+        if (z === "ok") { clickT.textContent = "click ✓"; clickT.setAttribute("class", "acv-ex-click acv-ex-ok"); clickT.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none", offset: 0.3 }, { opacity: 0, transform: "translateY(-6px)" }], { duration: 1000 }); }
+        if (z === "over") { nut.animate([{ transform: "translateX(0)" }, { transform: "translateX(-2px)" }, { transform: "translateX(2px)" }, { transform: "none" }], { duration: 260 }); clickT.textContent = "!"; clickT.setAttribute("class", "acv-ex-click acv-ex-bad"); clickT.animate([{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 800 }); }
+      }
       function draw() {
         const d = TQ[k];
         tabs.innerHTML = "";
-        TQ.forEach((x, i) => { const b = h("button", "acv-ex-segb" + (i === k ? " acv-ex-on" : ""), `<span dir="ltr">${x.s}</span>`, { type: "button", role: "radio", "aria-checked": i === k }); b.addEventListener("click", () => { k = i; tryV = null; draw(); tabs.querySelector(".acv-ex-on").focus({ preventScroll: true }); }); tabs.appendChild(b); });
+        TQ.forEach((x, i) => { const b = h("button", "acv-ex-segb" + (i === k ? " acv-ex-on" : ""), `<span dir="ltr">${x.s}</span>`, { type: "button", role: "radio", "aria-checked": i === k, "aria-label": "قطر " + x.s }); b.addEventListener("click", () => { k = i; tryV = null; prevZone = null; draw(); tabs.querySelector(".acv-ex-on").focus({ preventScroll: true }); }); tabs.appendChild(b); });
         const sc = 0.75 + k * 0.12; // visual size
         const cx = 175, cy = 100, R1 = 17 * sc, R2 = 20 * sc;
         const hex = (r, cx_) => range(6).map((i) => { const a = Math.PI / 6 + i * Math.PI / 3; return `${(cx_ + r * Math.cos(a) * 0.55).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`; });
@@ -982,7 +1083,8 @@
         wrHead.setAttribute("cx", ncx); wrHead.setAttribute("cy", cy); wrHead.setAttribute("r", R2 + 9);
         wrBody.setAttribute("x", ncx - 8); wrBody.setAttribute("y", cy); wrBody.setAttribute("width", 16); wrBody.setAttribute("height", L);
         wrGrip.setAttribute("x", ncx - 9.5); wrGrip.setAttribute("y", cy + L * 0.55); wrGrip.setAttribute("width", 19); wrGrip.setAttribute("height", L * 0.45 + 2);
-        wr.setAttribute("transform", `rotate(28 ${ncx} ${cy})`);
+        wr.style.transformOrigin = `${ncx}px ${cy}px`;
+        wr.style.transform = `rotate(${28 - (tryV == null ? 0 : Math.min(120, tryV) / 120 * 34)}deg)`; // handle swings as you tighten
         const ex = ncx - Math.sin(28 * Math.PI / 180) * (L + 6), ey = cy + Math.cos(28 * Math.PI / 180) * (L + 6);
         arc.setAttribute("d", `M${(ex + 22).toFixed(1)} ${(ey + 8).toFixed(1)} Q ${(ex - 18).toFixed(1)} ${(ey + 14).toFixed(1)} ${(ex - 26).toFixed(1)} ${(ey - 24).toFixed(1)}`);
         arrow.setAttribute("d", `M${(ex - 26).toFixed(1)} ${(ey - 34).toFixed(1)} l-6 11 l12 0z`);
@@ -997,6 +1099,7 @@
           <div><span>قطر الـ flare A (R410A/R32)</span><b dir="ltr">${d.a} mm</b></div>
           <div><span>بذراع 20 cm ≈ قوة يد</span><b dir="ltr">${kg(d.t[0])}–${kg(d.t[1])} kgf</b></div>`;
         sl.value = tryV == null ? 0 : tryV;
+        feedback(tryV == null ? null : tryV < d.t[0] ? "under" : tryV > d.t[1] ? "over" : "ok");
         pr.querySelector(".acv-ex-tqv").textContent = tryV == null ? "—" : tryV + " N·m";
         if (tryV == null) {
           out.innerHTML = `<b>نصيحة ${esc(d.s)}:</b> ${esc(d.tip)}<ul class="acv-ex-ul"><li>قصّ بالـ pipe cutter وأزل الـ burr والأنبوب متجه للأسفل.</li><li>ركّب الصامولة على الأنبوب <b>قبل</b> عمل الـ flare.</li><li>أداة flare لـ R410A/R32 تعطي القطر A الصحيح؛ الأداة القديمة تحتاج بروزاً أكبر للأنبوب.</li><li>لا تفلون ولا مانع تسريب على وجه الـ flare؛ زيت التبريد فقط إذا طلبه الـ manual.</li><li>بعد الشد: نيتروجين ثم vacuum ≤ 500 microns.</li></ul><div class="acv-ex-small">القياسات النموذجية — التزم بالـ manual الخاص بالجهاز.</div>`;
@@ -1071,7 +1174,7 @@
       const ic = S("g", {}, svg);
       const icon = (y, draw, lbl) => { const g = S("g", { class: "acv-ex-led" }, ic); draw(g); T(g, 64, y + 4, lbl, { class: "acv-ex-ledt", "text-anchor": "end" }); return g; };
       const icComp = icon(42, (g) => { const c = [80, 42]; for (let i = 0; i < 3; i++) S("path", { d: `M${c[0]} ${c[1] - 9}V${c[1] + 9}`, transform: `rotate(${i * 60} ${c[0]} ${c[1]})`, class: "acv-ex-ledl" }, g); }, "COMP");
-      const icFan = icon(72, (g) => { const c = [80, 72]; for (let i = 0; i < 3; i++) S("path", { d: `M${c[0]} ${c[1]} q 4 -9 0 -10 q -5 2 0 10z`, transform: `rotate(${i * 120} ${c[0]} ${c[1]})`, class: "acv-ex-ledf" }, g); }, "FAN");
+      const icFan = icon(72, (g) => { const c = [80, 72]; const sp = S("g", { class: "acv-ex-fspin" }, g); sp.style.transformOrigin = "80px 72px"; for (let i = 0; i < 3; i++) S("path", { d: `M${c[0]} ${c[1]} q 4 -9 0 -10 q -5 2 0 10z`, transform: `rotate(${i * 120} ${c[0]} ${c[1]})`, class: "acv-ex-ledf" }, sp); }, "FAN");
       const icDef = icon(102, (g) => { S("path", { d: "M80 93c-5 7-6 10-6 12a6 6 0 0 0 12 0c0-2-1-5-6-12z", class: "acv-ex-ledf" }, g); }, "DEF");
       const ctrlRow = h("div", "acv-ex-keys");
       const kSet = btn("SET", "acv-ex-key", () => press("set"), "زر SET");

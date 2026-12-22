@@ -269,3 +269,63 @@
   .acv-ex-cctl{grid-template-columns:1fr}
   .acv-ex-tqfacts{grid-template-columns:1fr}
 }
+
+/* ---------- motion (v3) ---------- */
+.acv-ex-info,.acv-ex-bar,.acv-ex-mwrap{position:relative}
+.acv-ex-burst{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:5}
+.acv-ex-bp{position:absolute;left:0;top:0;width:7px;height:7px;border-radius:2px}
+.acv-ex-bpr{border-radius:50%;width:6px;height:6px}
+.acv-ex-okpop{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--ok);color:var(--surface);font-weight:800;vertical-align:middle;margin-inline-end:4px;animation:acv-ex-okpop .5s cubic-bezier(.3,1.7,.5,1) both}
+@keyframes acv-ex-okpop{0%{transform:scale(0) rotate(-30deg)}100%{transform:none}}
+/* order: results ripple */
+.acv-ex-ocard{position:relative}
+.acv-ex-ocard.acv-ex-chk.acv-ex-okc{animation:acv-ex-cardok .45s cubic-bezier(.3,1.5,.5,1) both}
+.acv-ex-ocard.acv-ex-chk.acv-ex-badc{animation:acv-ex-shake .42s both}
+@keyframes acv-ex-cardok{0%{transform:scale(.96)}60%{transform:scale(1.02)}100%{transform:none}}
+.acv-ex-okc .acv-ex-onum,.acv-ex-badc .acv-ex-onum{transition:background .3s}
+.acv-ex-moved{animation:none}
+.acv-ex-moved .acv-ex-onum{animation:acv-ex-pop .45s ease}
+/* match: connectors */
+.acv-ex-mlines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.acv-ex-mline{fill:none;stroke:var(--pc);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1}
+.acv-ex-mdot{fill:var(--pc)}
+.acv-ex-hitok{animation:acv-ex-cardok .45s cubic-bezier(.3,1.5,.5,1)}
+/* tree: path */
+.acv-ex-carr{color:var(--muted);font-size:.8rem;align-self:center}
+.acv-ex-cnew{animation:acv-ex-cin .35s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes acv-ex-cin{0%{transform:scale(.6);opacity:0}100%{transform:none;opacity:1}}
+.acv-ex-trail{animation:acv-ex-trail .5s ease both}
+@keyframes acv-ex-trail{0%{background:var(--sunk)}50%{background:var(--blue-soft);border-color:var(--blue);color:var(--ink);transform:scale(1.05)}100%{background:var(--blue-soft);border-color:var(--blue);color:var(--ink)}}
+/* reveal: springy 3D flip with lift */
+.acv-ex-rin{transition:transform .6s cubic-bezier(.34,1.3,.5,1)}
+.acv-ex-rface{transition:box-shadow .4s}
+.acv-ex-flip .acv-ex-rback{box-shadow:0 6px 16px color-mix(in srgb,var(--blue) 22%,transparent)}
+.acv-ex-rcard:active .acv-ex-rin{transform:scale(.97)}
+.acv-ex-flip:active .acv-ex-rin{transform:rotateY(180deg) scale(.97)}
+/* timeline: progress inside the running phase */
+.acv-ex-tseg.acv-ex-cur{background:linear-gradient(to left,var(--k) var(--p,0%),color-mix(in srgb,var(--k) 45%,var(--surface)) var(--p,0%))}
+.acv-ex-tseg.acv-ex-past{background:color-mix(in srgb,var(--k) 30%,var(--surface))}
+.acv-ex-run .acv-ex-phead{animation:acv-ex-glow 1s ease-in-out infinite alternate}
+@keyframes acv-ex-glow{to{box-shadow:0 0 0 1.5px var(--surface),0 0 8px 2px var(--orange)}}
+/* torque */
+.acv-ex-needle{transition:none}
+.acv-ex-needle.acv-ex-nanim{transition:transform .55s cubic-bezier(.3,1.55,.5,1)}
+.acv-ex-wrench{transition:transform .35s cubic-bezier(.3,1.3,.5,1)}
+.acv-ex-click{font-size:15px;font-weight:800;font-family:var(--f-mono);opacity:0}
+.acv-ex-click.acv-ex-ok{fill:var(--ok)}.acv-ex-click.acv-ex-bad{fill:var(--bad)}
+.acv-ex-gband{transition:d .35s}
+/* circuit: running loads */
+.acv-ex-comp.acv-ex-on{animation:acv-ex-hum .16s linear infinite}
+.acv-ex-heat.acv-ex-on .acv-ex-zig{animation:acv-ex-heat 1.1s ease-in-out infinite alternate}
+@keyframes acv-ex-heat{to{stroke:var(--bad)}}
+.acv-ex-lamp.acv-ex-on .acv-ex-lbody{animation:acv-ex-lamp 2s ease-in-out infinite alternate}
+@keyframes acv-ex-lamp{to{filter:drop-shadow(0 0 10px var(--warn))}}
+.acv-ex-load .acv-ex-lbody{transform-box:fill-box;transform-origin:center}
+/* controller */
+.acv-ex-ledon .acv-ex-fspin{animation:acv-ex-spin 1.1s linear infinite}
+.acv-ex-still .acv-ex-comp.acv-ex-on,.acv-ex-still~g .acv-ex-comp.acv-ex-on{animation:none}
+@media (prefers-reduced-motion:reduce){
+  .acv-ex-okpop,.acv-ex-ocard.acv-ex-chk,.acv-ex-moved .acv-ex-onum,.acv-ex-hitok,.acv-ex-cnew,.acv-ex-trail,.acv-ex-run .acv-ex-phead,.acv-ex-comp.acv-ex-on,.acv-ex-heat.acv-ex-on .acv-ex-zig,.acv-ex-lamp.acv-ex-on .acv-ex-lbody,.acv-ex-ledon .acv-ex-fspin{animation:none!important}
+  .acv-ex-trail{background:var(--blue-soft)}
+  .acv-ex-wrench,.acv-ex-gband,.acv-ex-rface{transition:none!important}
+}

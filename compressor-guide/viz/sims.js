@@ -73,13 +73,96 @@
     upd();
     return { el: w, inp, get: () => +inp.value, set(v) { inp.value = v; upd(); }, range(mn, mx, st) { inp.min = mn; inp.max = mx; if (st) inp.step = st; upd(); }, upd };
   }
+  /* ---------- animation core ----------
+     One shared rAF ticker. Each animation belongs to a widget host: it is dropped when the host leaves the DOM
+     or is re-rendered (generation counter), and paused while the host is off-screen (IntersectionObserver). */
+  const TK = new Set(); let tkRaf = 0, tkLast = 0;
+  function tkRun(ts) {
+    tkRaf = 0; const dt = tkLast ? Math.min(0.05, Math.max(0, (ts - tkLast) / 1000)) : 1 / 60; tkLast = ts; let nLive = 0;
+    TK.forEach((a) => {
+      const h = a.host;
+      if (!h.isConnected || h._acvGen !== a.gen) { TK.delete(a); return; }
+      if (h._acvOff) return;
+      let r; try { r = a.fn(dt); } catch (e) { r = false; }
+      if (r === false) TK.delete(a); else nLive++;
+    });
+    if (nLive) tkRaf = requestAnimationFrame(tkRun); else tkLast = 0;
+  }
+  function tkKick() { if (!tkRaf) { tkLast = 0; tkRaf = requestAnimationFrame(tkRun); } }
+  function watch(host) {
+    if (host._acvIO || !window.IntersectionObserver) return;
+    host._acvIO = new IntersectionObserver((es) => { host._acvOff = !es[es.length - 1].isIntersecting; if (!host._acvOff) tkKick(); });
+    host._acvIO.observe(host);
+  }
+  function anim(host, fn) { watch(host); const a = { host, fn, gen: host._acvGen }; TK.add(a); tkKick(); return a; }
+  const live = (a) => !!a && TK.has(a);
+  const unanim = (a) => { if (a) TK.delete(a); };
+  // the widget host = parent of the .acv-sims root (works for SVG and HTML nodes)
+  function hostOf(el) { const r = el && el.closest ? el.closest(".acv-sims") : null; return r && r.parentNode && r.parentNode.nodeType === 1 ? r.parentNode : null; }
+  // damped spring (needles): slight overshoot then settle. apply(x) paints. First .to() snaps.
+  function spring(el, apply, k, c) {
+    k = k || 190; c = c || 17;
+    let x = null, v = 0, tgt = 0, a = null;
+    function run(dt) {
+      const n = Math.max(1, Math.ceil(dt / 0.008)), hh = dt / n;
+      for (let i = 0; i < n; i++) { v += (k * (tgt - x) - c * v) * hh; x += v * hh; }
+      if (Math.abs(tgt - x) < 0.02 && Math.abs(v) < 0.05) { x = tgt; v = 0; apply(x); return false; }
+      apply(x);
+    }
+    return {
+      to(t, snap) {
+        tgt = t; const host = hostOf(el);
+        if (x == null || snap || reduce() || !host) { x = t; v = 0; apply(x); unanim(a); a = null; return; }
+        if (!live(a)) a = anim(host, run);
+      },
+      get v() { return x; },
+    };
+  }
+  // digital count-up: tween every number inside a string (same template) — discrete jumps only, continuous streams set directly
+  const NRE = /-?\d+(?:\.\d+)?/g;
+  function roll(el, str, ms) {
+    str = String(str); const now = performance.now();
+    const ms_ = str.match(NRE) || [], nums = ms_.map(Number), dec = ms_.map((s) => (s.split(".")[1] || "").length);
+    const tpl = str.replace(NRE, "#"), st = el._roll;
+    const host = hostOf(el);
+    if (st) unanim(st.a);
+    if (!st || now - st.t < 160 || reduce() || !host || st.tpl !== tpl || !nums.length || st.str === str) {
+      el.textContent = str; el._roll = { tpl, cur: nums, t: now, str }; return;
+    }
+    const from = st.cur.slice(), D = ms || 480, parts = tpl.split("#");
+    const o = { tpl, cur: from.slice(), t: now, str }; el._roll = o;
+    o.a = anim(host, () => {
+      const k = Math.min(1, (performance.now() - now) / D), e = 1 - Math.pow(1 - k, 3);
+      if (k >= 1) { el.textContent = str; o.cur = nums; return false; }
+      o.cur = nums.map((n, i) => (from[i] == null ? n : from[i] + (n - from[i]) * e));
+      el.textContent = parts.reduce((s, pp, i) => s + pp + (i < nums.length ? (Math.abs(o.cur[i]) < Math.pow(10, -dec[i]) / 2 ? 0 : o.cur[i]).toFixed(dec[i]) : ""), "");
+    });
+  }
+  // DMM auto-range: blank, then a dithering reading that settles on the final value
+  function settle(el, str, ms) {
+    str = String(str); const host = hostOf(el);
+    if (el._st) unanim(el._st);
+    const m = str.match(/^-?\d+(?:\.\d+)?$/);
+    if (!m || reduce() || !host) { el.textContent = str; return; }
+    const val = +str, dec = (str.split(".")[1] || "").length, D = ms || 650, t0 = performance.now(); let last = -1;
+    el.textContent = "- - -";
+    el._st = anim(host, () => {
+      const k = (performance.now() - t0) / D;
+      if (k >= 1) { el.textContent = str; return false; }
+      if (k < 0.25) return;
+      const f_ = Math.floor(k * 14); if (f_ === last) return; last = f_;
+      const n = val * (1 + (Math.random() - 0.5) * 0.12 * (1 - k)) + (Math.random() - 0.5) * Math.pow(10, -dec) * 3 * (1 - k);
+      el.textContent = Math.max(0, n).toFixed(dec);
+    });
+  }
   function readouts(parent, defs) {
     const g = H("div", { class: "acv-sims-reads" }, parent);
     const m = {};
     defs.forEach(([k, l]) => {
       const c = H("div", { class: "acv-sims-rd" }, g);
       H("div", { class: "acv-sims-rdl" }, c, l);
-      m[k] = H("div", { class: "acv-sims-rdv", dir: "ltr" }, c, "—");
+      const el = H("div", { class: "acv-sims-rdv", dir: "ltr" }, c, "—");
+      m[k] = { el, set textContent(s) { roll(el, s); }, get textContent() { return el.textContent; } };
       m[k + "$"] = c;
     });
     m.tone = (k, t) => { if (m[k + "$"]) m[k + "$"].dataset.tone = t || ""; };
@@ -94,6 +177,7 @@
   }
   function shell(host, cls) {
     host.innerHTML = "";
+    host._acvGen = (host._acvGen || 0) + 1;
     return H("div", { class: "acv-sims " + (cls || "") }, host);
   }
   function stage(parent) { return H("div", { class: "acv-sims-stage" }, parent); }
@@ -103,18 +187,12 @@
     el.addEventListener("click", fn);
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } });
   }
-  function loop(host, step) {
-    let raf = 0, last = 0, on = false;
-    function fr(ts) {
-      if (!host.isConnected) { on = false; return; }
-      const dt = last ? Math.min(0.1, (ts - last) / 1000) : 0; last = ts;
-      if (step(dt) === false) { on = false; return; }
-      raf = requestAnimationFrame(fr);
-    }
+  function loop(host, step) { // simulation clock on the shared ticker (pauses off-screen, dies with the host)
+    let a = null;
     return {
-      start() { if (on) return; on = true; last = 0; raf = requestAnimationFrame(fr); },
-      stop() { on = false; cancelAnimationFrame(raf); },
-      get on() { return on; },
+      start() { if (live(a)) return; a = anim(host, step); },
+      stop() { unanim(a); a = null; },
+      get on() { return live(a); },
     };
   }
 
@@ -204,15 +282,33 @@
       S("rect", { x: cx - w / 2, y: cy + r * 0.5, width: w, height: 22, rx: 4, class: "acv-sims-lcd" }, g);
       lcd = T(g, cx, cy + r * 0.5 + 16, "—", "acv-sims-lcdt");
     }
-    const nd = S("g", { class: "acv-sims-needle" + (reduce() ? "" : " acv-sims-anim") }, g);
+    const nd = S("g", { class: "acv-sims-needle" }, g);
     nd.style.transformOrigin = `${cx}px ${cy}px`;
     S("path", { d: `M${cx - 3.2} ${cy + 16} L${cx - 0.9} ${cy - r + 11} L${cx + 0.9} ${cy - r + 11} L${cx + 3.2} ${cy + 16} Z`, class: "acv-sims-ndl acv-sims-nd-" + (o.tone || "n") }, nd);
     S("circle", { cx, cy, r: 7, class: "acv-sims-hub" }, g);
     S("circle", { cx, cy, r: 2.5, class: "acv-sims-hub2" }, g);
+    // needle = spring angle + optional "running system" pulsation
+    let base = ang(min), jit = 0, jAmp = 0, jT = Math.random() * 30, jA = null;
+    const paint = () => { nd.style.transform = `rotate(${(base + jit).toFixed(2)}deg)`; };
+    const sp = spring(g, (a) => { base = a; paint(); });
+    paint();
     return {
       g, ang,
       setRed(v) { if (red) red.remove(); red = v < max ? arc(v, max, r - 5, "acv-sims-redband") : null; if (red) g.insertBefore(red, g.children[2]); },
-      set(v, txt) { nd.style.transform = `rotate(${ang(v)}deg)`; if (lcd && txt != null) lcd.textContent = txt + (o.unit ? " " + o.unit : ""); },
+      set(v, txt) { sp.to(ang(v)); if (lcd && txt != null) roll(lcd, txt + (o.unit ? " " + o.unit : "")); },
+      snap(v) { sp.to(ang(v), true); },
+      // amp in degrees (0 = still). Smooth multi-sine noise, like a needle on a running compressor.
+      jitter(amp) {
+        jAmp = reduce() ? 0 : amp || 0;
+        if (!jAmp || live(jA)) return;
+        const host = hostOf(g); if (!host) return;
+        jA = anim(host, (dt) => {
+          jT += dt;
+          jit = jAmp * (0.55 * Math.sin(jT * 8.3) + 0.3 * Math.sin(jT * 21.7 + 1.3) + 0.15 * Math.sin(jT * 43 + 2));
+          if (!jAmp) { jit = 0; paint(); return false; }
+          paint();
+        });
+      },
     };
   }
 
@@ -304,7 +400,7 @@
       const sl = slider(root, { label: "", min: 0, max: 1, step: 0.5, value: 0, fmt: (v) => (mode === "t2p" ? f(v, 1) + " °C" : f(v, 2) + " bar"), onInput: (v) => { if (mode === "t2p") t = v; else pg = v; update(); } });
       const rd = readouts(root, [["t", "الحرارة المشبعة"], ["bar", "الضغط bar(g)"], ["psi", "psi(g)"], ["abs", "bar(abs)"]]);
       const inf = info(root);
-      let G, R, pt, pt2, cx1, cy1, cx2, cy2, sx, sy;
+      let G, R, pt, pt2, cx1, cy1, cx2, cy2, sx, sy, lastShow = null;
 
       function build() {
         R = tb[ref]; svg.innerHTML = "";
@@ -312,6 +408,7 @@
         const [mx, mj, mn] = niceScale(pmax * 1.04);
         G = gauge(svg, { cx: 200, cy: 118, r: 108, min: -1, max: mx, major: mj, minor: mn, tone: "n", unit: "bar", title: ref, lcd: true,
           temps: R.t.filter((x) => x % 10 === 0).map((x) => ({ t: x, p: satP(R, x, "d") })) });
+        if (lastShow != null) G.snap(lastShow); // new refrigerant: needle swings from the old reading
         // plot
         const X0 = 44, X1 = 388, Y0 = 250, Y1 = 384;
         sx = (v) => X0 + ((v - R.tmin) / (R.tmax - R.tmin)) * (X1 - X0);
@@ -354,7 +451,7 @@
         if (mode === "t2p") { pb = satP(R, t, "b"); pd = satP(R, t, "d"); tb_ = td = t; }
         else { pb = pd = pg; td = satT(R, pg, "d"); tb_ = satT(R, pg, "b"); t = td; }
         const pShow = mode === "t2p" ? pb : pg;
-        G.set(pShow, f(pShow, 2));
+        G.set(pShow, f(pShow, 2)); lastShow = pShow;
         const place = (c, lx, ly, x, y) => { c.setAttribute("cx", x); c.setAttribute("cy", y); lx.setAttribute("x1", x); lx.setAttribute("x2", x); lx.setAttribute("y1", y); lx.setAttribute("y2", Y1); ly.setAttribute("x1", X0); ly.setAttribute("x2", x); ly.setAttribute("y1", y); ly.setAttribute("y2", y); };
         if (mode === "t2p") place(pt, cx1, cy1, sx(t), sy(pb)); else place(pt, cx1, cy1, sx(td), sy(pg));
         const showDual = R.glide && Math.abs(pb - pd) + Math.abs(tb_ - td) > 0.05;
@@ -435,6 +532,10 @@
         // pipes
         S("line", { x1: 8, y1: 306, x2: 192, y2: 306, class: "acv-sims-pipe-suc" }, svg);
         S("line", { x1: 208, y1: 306, x2: 392, y2: 306, class: "acv-sims-pipe-liq" }, svg);
+        if (!reduce()) { // refrigerant moving inside the lines (system running)
+          S("line", { x1: 192, y1: 306, x2: 8, y2: 306, class: "acv-sims-pflow acv-sims-pflow-s" }, svg);
+          S("line", { x1: 392, y1: 306, x2: 208, y2: 306, class: "acv-sims-pflow acv-sims-pflow-l" }, svg);
+        }
         S("rect", { x: 143, y: 286, width: 14, height: 14, rx: 2, class: "acv-sims-brass" }, svg);
         S("rect", { x: 243, y: 288, width: 14, height: 12, rx: 2, class: "acv-sims-brass" }, svg);
         T(svg, 100, 337, "Suction line", "acv-sims-lab3");
@@ -449,6 +550,8 @@
         lcdS = clamp_(56, "lo"); lcdL = clamp_(344, "hi");
         GL = gauge(svg, { cx: 100, cy: 96, r: 86, min: -1, max: lmx, major: lmj, minor: lmn, tone: "lo", unit: "bar", title: "LOW", lcd: true, temps: tl, deg: false });
         GH = gauge(svg, { cx: 300, cy: 96, r: 86, min: -1, max: hmx, major: hmj, minor: hmn, tone: "hi", unit: "bar", title: "HIGH", lcd: true, temps: th, deg: false });
+        if (LP != null) { GL.snap(LP); GH.snap(HP); }
+        GL.jitter(0.6); GH.jitter(0.9); // system running: needles pulse slightly
         const pl0 = Math.max(-0.5, satP(R, Math.max(R.tmin, -30), "d")), pl1 = satP(R, 20, "d");
         sLP.range(Math.ceil(pl0 * 10) / 10, Math.floor(pl1 * 10) / 10, 0.1);
         sHP.range(Math.ceil(satP(R, 20, "b") * 10) / 10, Math.floor(satP(R, Math.min(62, R.tmax), "b") * 10) / 10, 0.1);
@@ -466,7 +569,7 @@
         const te = satT(R, LP, "d"), tc = satT(R, HP, "b");
         const sh = TS - te, scv = tc - TL;
         GL.set(LP, f(LP, 1)); GH.set(HP, f(HP, 1));
-        lcdS.textContent = f(TS, 1) + "°C"; lcdL.textContent = f(TL, 1) + "°C";
+        roll(lcdS, f(TS, 1) + "°C"); roll(lcdL, f(TL, 1) + "°C");
         rd.te.textContent = f(te, 1) + " °C"; rd.tc.textContent = f(tc, 1) + " °C";
         rd.sh.textContent = f(sh, 1) + " K"; rd.sc.textContent = f(scv, 1) + " K";
         const a = lvl(sh, 4, 12), b = lvl(scv, 3, 8);
@@ -509,7 +612,7 @@
       if (!(cr > 0) && cs > 0 && srv > cs) cr = srv - cs;
       if (!(cs > 0)) cs = 4.6; if (!(cr > 0)) cr = 2.4;
       let scn = ["healthy", "open", "short", "ground", "findc"].includes(p.scenario) ? p.scenario : "healthy";
-      let probes = [], map, guess, measured;
+      let probes = [], map, guess, measured, prevP = [];
       const root = shell(host, "acv-sims-ohm");
       chips(root, [["healthy", "سليم"], ["open", "Open"], ["short", "Short"], ["ground", "Grounded"], ["findc", "تمرين: حدّد C/S/R"]], scn, (x) => { scn = x; reset(); }, "الحالة");
       const st = stage(root);
@@ -543,7 +646,7 @@
       }
       function fmtR(r) { return !Number.isFinite(r) || r > 2e6 ? "O.L" : r < 0.05 ? "0.0" : f(r, 1); }
       function reset() {
-        probes = []; measured = {};
+        probes = []; measured = {}; prevP = [];
         map = ["C", "S", "R"];
         if (scn === "findc") { for (let i = 2; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [map[i], map[j]] = [map[j], map[i]]; } }
         guess = [null, null, null];
@@ -584,16 +687,24 @@
       function update() {
         leadG.innerHTML = "";
         hits.forEach((h, i) => h.classList.toggle("acv-sims-sel", probes.includes(i)));
-        if (probes[0] != null) { const t0 = targets[probes[0]]; lead(leadG, M.com, t0, "k", 70); probe(leadG, t0[0], t0[1], "k"); }
-        if (probes[1] != null) { const t1 = targets[probes[1]]; lead(leadG, M.vj, t1, "r", 90); probe(leadG, t1[0], t1[1], "r"); }
+        const fresh = [0, 1].map((k) => probes[k] != null && probes[k] !== prevP[k]);
+        const place = (k, jack, tone, sag) => { // lead "draws" itself to the new terminal, probe tip snaps on
+          const t = targets[probes[k]]; const ln = lead(leadG, jack, t, tone, sag); const pr = probe(leadG, t[0], t[1], tone);
+          if (fresh[k] && !reduce()) { ln.setAttribute("pathLength", "1"); ln.classList.add("acv-sims-draw"); pr.classList.add("acv-sims-pop"); }
+        };
+        if (probes[0] != null) place(0, M.com, "k", 70);
+        if (probes[1] != null) place(1, M.vj, "r", 90);
+        const newPair = fresh[0] || fresh[1];
+        prevP = probes.slice();
         if (probes.length < 2) {
+          if (M.lcd._st) unanim(M.lcd._st);
           M.lcd.textContent = "O.L"; rd.pair.textContent = probes.length ? name(probes[0]) + " – ?" : "—"; rd.val.textContent = "—"; rd.tone("val", "");
           inf.set(probes.length ? "الآن اضغط على الطرف الثاني لوضع الـ probe الأحمر." : "اضغط على طرفين (أو طرف + Body) لوضع الـ probes. افصل الكهرباء وفك الأسلاك عن الـ terminals قبل القياس.", "info");
           table(); return;
         }
         const [i, j] = probes, a = nodeOf(i), b = nodeOf(j);
         const r = R(a, b), s = fmtR(r);
-        M.lcd.textContent = s;
+        if (newPair) settle(M.lcd, s); else M.lcd.textContent = s;
         const pr = [name(i), name(j)].sort().join("–");
         measured[pr] = s;
         rd.pair.textContent = pr; rd.val.textContent = s + (s === "O.L" ? "" : " Ω");
@@ -674,22 +785,32 @@
       const lcd = T(svg, x + w - 28, y + 151, "----", "acv-sims-lcdbig", "r");
       T(svg, x + 26, y + 136, "MΩ", "acv-sims-lcdu", "l");
       const lcdV = T(svg, x + 26, y + 157, "500V", "acv-sims-lcds", "l");
-      S("circle", { cx: x + 54, cy: y + 200, r: 22, class: "acv-sims-testbtn" }, svg);
-      T(svg, x + 54, y + 205, "TEST", "acv-sims-testt");
-      S("rect", { x: x + 98, y: y + 184, width: 68, height: 32, rx: 6, class: "acv-sims-dial" }, svg);
-      T(svg, x + 132, y + 205, "500V", "acv-sims-dialm acv-sims-dialon");
+      const tb = S("g", { class: "acv-sims-testg" }, svg);
+      S("circle", { cx: x + 54, cy: y + 200, r: 22, class: "acv-sims-testbtn" }, tb);
+      T(tb, x + 54, y + 205, "TEST", "acv-sims-testt");
+      hot(tb, "زر TEST — ابدأ فحص العزل 500 فولت", () => run());
+      // HV warning lamp (blinks while 500 V is on the leads)
+      const hv = S("g", { class: "acv-sims-hv" }, svg);
+      S("circle", { cx: x + 99, cy: y + 200, r: 12, class: "acv-sims-hvlamp" }, hv);
+      S("path", { d: `M${x + 101} ${y + 191} l-6 10 h5 l-3 9 l8 -12 h-5 l3 -7 z`, class: "acv-sims-hvbolt" }, hv);
+      S("rect", { x: x + 122, y: y + 184, width: 52, height: 32, rx: 6, class: "acv-sims-dial" }, svg);
+      T(svg, x + 148, y + 205, "500V", "acv-sims-dialm acv-sims-dialon");
       const jL = [x + w * 0.32, y + h - 22], jE = [x + w * 0.7, y + h - 22];
       S("circle", { cx: jL[0], cy: jL[1], r: 8, class: "acv-sims-jack-r" }, svg);
       S("circle", { cx: jE[0], cy: jE[1], r: 8, class: "acv-sims-jack-k" }, svg);
       T(svg, jL[0], jL[1] - 12, "LINE", "acv-sims-jl"); T(svg, jE[0], jE[1] - 12, "EARTH", "acv-sims-jl");
-      lead(svg, jL, cmp.pins[0], "r", 60); probe(svg, cmp.pins[0][0], cmp.pins[0][1], "r");
+      const hvLead = lead(svg, jL, cmp.pins[0], "r", 60); probe(svg, cmp.pins[0][0], cmp.pins[0][1], "r");
+      const hvFlow = S("path", { d: hvLead.getAttribute("d"), class: "acv-sims-hvflow" }, svg);
       lead(svg, jE, cmp.body, "k", 40); probe(svg, cmp.body[0], cmp.body[1], "k");
       const L = loop(host, step);
       let tt = 0, running = false;
+      if (p.auto) setTimeout(() => { if (host.isConnected) run(); }, 400);
       const fmtM = (v) => (v >= 1000 ? ">999" : v >= 100 ? f(v, 0) : v >= 10 ? f(v, 1) : f(v, 2));
-      function setNeedle(v) { nd.style.transform = `rotate(${angM(Math.max(v, 0.1))}deg)`; }
+      const nsp = spring(nd, (a) => { nd.style.transform = `rotate(${a.toFixed(2)}deg)`; }, 150, 13);
+      function setNeedle(v) { nsp.to(angM(Math.max(v, 0.1))); }
+      function testing(on) { tb.classList.toggle("acv-sims-on", on); hv.classList.toggle("acv-sims-on", on && !reduce()); hvFlow.classList.toggle("acv-sims-flowon", on && !reduce()); }
       function idle() {
-        L.stop(); running = false; tt = 0; setNeedle(0.1); lcd.textContent = "----"; lcdV.textContent = "500V";
+        L.stop(); running = false; tt = 0; setNeedle(0.1); lcd.textContent = "----"; lcdV.textContent = "500V"; testing(false);
         rd.v.textContent = "0 V"; rd.r.textContent = "—"; rd.tone("r", ""); bT.disabled = false;
         inf.set("افصل الكهرباء وفك الأسلاك عن الـ terminals. وصّل <b>LINE</b> على طرف (C) و<b>EARTH</b> على جسم نظيف (بدون دهان)، ثم اضغط TEST. لا تفحص والكومبروسور تحت <b>vacuum</b>.", "info");
       }
@@ -697,18 +818,19 @@
       function step(dt) {
         tt += dt; const tau = Math.min(tt / 2.4, 1);
         const v = tau >= 1 ? target : value(tau);
-        setNeedle(v); lcd.textContent = fmtM(v); lcdV.textContent = Math.round(Math.min(1, tt * 3) * 500) + "V";
+        setNeedle(tau >= 1 ? v : v * (1 + 0.05 * Math.sin(tt * 31) * (1 - tau))); // needle trembles while the winding charges
+        lcd.textContent = fmtM(v); lcdV.textContent = Math.round(Math.min(1, tt * 3) * 500) + "V";
         rd.v.textContent = Math.round(Math.min(1, tt * 3) * 500) + " V DC"; rd.r.textContent = fmtM(v) + " MΩ";
         if (tau >= 1) { finish(); return false; }
       }
       function run() {
-        if (running) return; running = true; bT.disabled = true; tt = 0;
+        if (running) return; running = true; bT.disabled = true; tt = 0; testing(true);
         inf.set("جاري الاختبار… انتظر حتى تستقر القراءة (المكثفات والملفات تشحن في البداية).", "info");
         if (reduce()) { tt = 3; step(0); return; }
         L.start();
       }
       function finish() {
-        running = false; bT.disabled = false; lcdV.textContent = "500V";
+        running = false; bT.disabled = false; lcdV.textContent = "500V"; testing(false);
         const v = target; let msg, tone;
         if (v >= 100) { msg = `✓ <b>عزل ممتاز</b> (${fmtM(v)} MΩ ≥ 100). الملفات معزولة عن الجسم.`; tone = "ok"; }
         else if (v >= 10) { msg = `<b>مقبول</b> (${fmtM(v)} MΩ). الحد الأدنى المقبول 2 MΩ، والسليم عادةً أعلى بكثير من 10.`; tone = "ok"; }
@@ -756,7 +878,7 @@
       chips(cm, [[50, "50 Hz"], [60, "60 Hz"]], hz, (x) => { hz = x; calc(); }, "التردد");
       const cOut = H("div", { class: "acv-sims-calcout", dir: "ltr" }, cm);
       const cNote = H("div", { class: "acv-sims-note" }, cm);
-      let lcd, lcdTag, spark, mark, capLabel, capV;
+      let lcd, lcdTag, spark, mark, capLabel, capV, glow, markSp, measA = null;
       const X0 = 40, X1 = 360, BY = 262, pct = (d) => X0 + ((clamp(d, -20, 20) + 20) / 40) * (X1 - X0);
       function draw() {
         svg.innerHTML = "";
@@ -770,6 +892,9 @@
         capV = T(svg, cx, 170, volt + " VAC", "acv-sims-caps");
         T(svg, cx, 185, "50/60Hz", "acv-sims-caps2");
         const tA = [cx - 18, 52], tB = [cx + 18, 52];
+        glow = S("g", { class: "acv-sims-charged" }, svg); // stored charge: pulsing halo on the terminals until discharged
+        [tA, tB].forEach(([tx, ty]) => S("circle", { cx: tx, cy: ty + 2, r: 14, class: "acv-sims-halo" }, glow));
+        T(glow, cx + 44, 40, "⚡", "acv-sims-hvt");
         [tA, tB].forEach(([tx, ty]) => S("rect", { x: tx - 7, y: ty - 6, width: 14, height: 16, rx: 2, class: "acv-sims-pin" }, svg));
         spark = S("g", { class: "acv-sims-spark" }, svg);
         S("path", { d: `M${cx - 12} 30 l8 -9 l-2 7 l10 -6 l-8 10 l2 -6 z`, class: "acv-sims-sparkp" }, spark);
@@ -786,25 +911,47 @@
         S("rect", { x: pct(-5), y: yb, width: pct(5) - pct(-5), height: 12, class: "acv-sims-bandokf" }, svg);
         [-20, -10, -5, 0, 5, 10, 20].forEach((d) => T(svg, pct(d), yb + 28, (d > 0 ? "+" : "") + d + "%", "acv-sims-ax"));
         mark = S("path", { d: "M0 0 l-7 -10 h14 z", class: "acv-sims-mark" }, svg);
+        markSp = spring(mark, (xx) => mark.setAttribute("transform", `translate(${xx.toFixed(1)} ${BY - 2})`), 160, 15);
         sl.range(0, +(uf * 1.25).toFixed(2), uf < 10 ? 0.01 : 0.1); sl.set(+meas.toFixed(2));
         update();
       }
       function discharge() {
+        const was = disch;
         disch = true; spark.classList.remove("acv-sims-sparkon"); void spark.getBBox(); if (!reduce()) spark.classList.add("acv-sims-sparkon");
-        update();
+        update(!was);
       }
-      function update() {
+      // meter charges the capacitor with a small current: reading climbs (RC curve), dithers, then settles
+      function measure(done) {
+        unanim(measA); const host_ = hostOf(svg);
+        if (reduce() || !host_) { done(); return; }
+        const t0 = performance.now(), D = 1300, dec = uf < 10 ? 2 : 1; let fr = -1;
+        lcdTag.textContent = "MEAS"; lcdTag.classList.add("acv-sims-blink");
+        inf.set("⏳ الجهاز يشحن المكثف بتيار صغير ويقيس زمن الشحن… انتظر حتى تثبت القراءة.", "info");
+        measA = anim(host_, () => {
+          const k = (performance.now() - t0) / D;
+          if (k >= 1) { lcdTag.classList.remove("acv-sims-blink"); done(); return false; }
+          const n = Math.floor(k * 16); if (n === fr) return; fr = n;
+          const v = meas * (1 - Math.exp(-5 * k)) * (1 + (Math.random() - 0.5) * 0.03 * (1 - k));
+          lcd.textContent = f(Math.max(0, v), dec);
+        });
+      }
+      function update(anew) {
         sl.set(+meas.toFixed(2));
         bD.textContent = disch ? "✓ تم التفريغ" : "⚡ فرّغ المكثف"; bD.classList.toggle("acv-sims-done", disch);
+        glow.classList.toggle("acv-sims-on", !disch && !reduce()); glow.style.display = disch ? "none" : "";
         if (!disch) {
+          unanim(measA); lcdTag.classList.remove("acv-sims-blink");
           lcd.textContent = "----"; lcdTag.textContent = "CAP"; rd.m.textContent = "—"; rd.d.textContent = "—"; rd.tone("d", ""); mark.style.display = "none";
           inf.set("⚠ <b>فرّغ المكثف أولاً</b>: افصل الكهرباء ثم فرّغه بمقاومة (مثلاً 20 kΩ / 5 W) أو أداة تفريغ — لا تقصّر طرفيه بمفك. مكثف مشحون يضربك ويخرب جهاز القياس.", "warn");
           return;
         }
+        if (anew) { mark.style.display = "none"; measure(() => update()); return; }
+        if (live(measA)) return; // slider moved mid-measurement: the running measurement picks up the new value
         const d = ((meas - uf) / uf) * 100;
         lcd.textContent = f(meas, uf < 10 ? 2 : 1); lcdTag.textContent = "CAP";
         rd.m.textContent = f(meas, uf < 10 ? 2 : 1) + " µF"; rd.d.textContent = sg(d, 1) + " %";
-        mark.style.display = ""; mark.setAttribute("transform", `translate(${pct(d)} ${BY - 2})`);
+        const wasHidden = mark.style.display === "none";
+        mark.style.display = ""; if (wasHidden) markSp.to(pct(0), true); markSp.to(pct(d));
         let msg, tone;
         if (meas < uf * 0.02) { msg = "قراءة ~0: المكثف <b>مفتوح (open)</b> أو طرف مقطوع — استبدال."; tone = "bad"; }
         else if (d >= -5 && d <= 5) { msg = `✓ <b>ضمن التسامح ±5%</b>. المكثف سليم.`; tone = "ok"; }
@@ -833,7 +980,7 @@
      ===================================================================== */
   ACV.register("vacuum", {
     title: "الـ Vacuum واختبار الثبات (Decay test)",
-    params: 'scenario: "good" | "leak" | "moisture"',
+    params: 'scenario: "good" | "leak" | "moisture"; auto: true (يشغّل العرض المسرّع تلقائياً: سحب ثم decay test)',
     demo: [{ scenario: "good" }, { scenario: "moisture" }],
     render(host, p) {
       let scn = ["good", "leak", "moisture"].includes(p.scenario) ? p.scenario : "good";
@@ -844,7 +991,8 @@
       const st2 = stage(root);
       const gsv = mkSvg(st2, 400, 210, "رسم قراءة الـ micron مع الزمن على مقياس لوغاريتمي");
       const ctl = H("div", { class: "acv-sims-row" }, root);
-      const bP = btn(ctl, "▶ شغّل المضخة", "acv-sims-primary", startPump);
+      const bA = btn(ctl, "⏩ عرض مسرّع كامل", "acv-sims-primary", () => { reset(); autoRun = true; startPump(); }, "عرض مسرّع: سحب حتى 500 micron ثم إغلاق الصمام واختبار الثبات");
+      const bP = btn(ctl, "▶ شغّل المضخة", "", startPump);
       const bI = btn(ctl, "أغلق الصمام وأطفئ المضخة (Decay test)", "", isolate);
       btn(ctl, "↺ من جديد", "", reset);
       const rd = readouts(root, [["m", "Micron"], ["t", "الزمن"], ["ph", "المرحلة"]]);
@@ -852,17 +1000,18 @@
       // schematic
       const hose = S("path", { d: "M118 96 H150 M178 96 H228 M300 96 H322", class: "acv-sims-vhose" }, svg);
       const flow = S("path", { d: "M322 96 H300 M228 96 H178 M150 96 H118", class: "acv-sims-vflow" }, svg);
-      // pump
-      S("rect", { x: 10, y: 66, width: 108, height: 60, rx: 10, class: "acv-sims-pump" }, svg);
-      S("rect", { x: 22, y: 50, width: 46, height: 18, rx: 4, class: "acv-sims-pumpm" }, svg);
-      S("path", { d: "M30 50 V40 H96 V66", class: "acv-sims-handle" }, svg);
+      // pump (grouped so it can vibrate while running)
+      const pumpG = S("g", { class: "acv-sims-pumpg" }, svg);
+      S("rect", { x: 10, y: 66, width: 108, height: 60, rx: 10, class: "acv-sims-pump" }, pumpG);
+      S("rect", { x: 22, y: 50, width: 46, height: 18, rx: 4, class: "acv-sims-pumpm" }, pumpG);
+      S("path", { d: "M30 50 V40 H96 V66", class: "acv-sims-handle" }, pumpG);
       const fan = S("g", { class: "acv-sims-fan" }, svg);
       fan.style.transformOrigin = "88px 96px";
-      S("circle", { cx: 88, cy: 96, r: 18, class: "acv-sims-fanc" }, svg);
+      S("circle", { cx: 88, cy: 96, r: 18, class: "acv-sims-fanc" }, pumpG);
       [0, 120, 240].forEach((a) => S("path", { d: "M88 96 q6 -14 0 -16 q-6 2 0 16", class: "acv-sims-blade", transform: `rotate(${a} 88 96)` }, fan));
-      svg.appendChild(fan);
-      S("rect", { x: 22, y: 82, width: 40, height: 30, rx: 4, class: "acv-sims-sight" }, svg);
-      const oilT = T(svg, 42, 101, "OIL", "acv-sims-jl");
+      pumpG.appendChild(fan);
+      S("rect", { x: 22, y: 82, width: 40, height: 30, rx: 4, class: "acv-sims-sight" }, pumpG);
+      const oilT = T(pumpG, 42, 101, "OIL", "acv-sims-jl");
       T(svg, 64, 144, "Vacuum pump", "acv-sims-lab3");
       // valve
       S("rect", { x: 150, y: 86, width: 28, height: 20, rx: 4, class: "acv-sims-brass" }, svg);
@@ -906,7 +1055,7 @@
         moisture: (m0, d) => m0 + Math.max(2300 - m0, 150) * (1 - Math.exp(-d / 3.2)),
       };
       const SPEED = 6, PUMPMAX = 45, DECAY = 15;
-      let ph, t, tIso, mIso, m, ptsP, ptsD, acc;
+      let ph, t, tIso, mIso, m, ptsP, ptsD, acc, autoRun = false;
       const L = loop(host, step);
       function micron() { return ph === "decay" || ph === "done" ? decay[scn](mIso, t - tIso) : Math.pow(10, curve[scn](t)); }
       function fmtMic(v) { return v >= 100000 ? Math.round(v / 1000) + "k" : String(Math.round(v)); }
@@ -914,29 +1063,31 @@
         m = micron();
         mlcd.textContent = fmtMic(m);
         rd.m.textContent = Math.round(m).toLocaleString("en-US"); rd.t.textContent = f(t, 1) + " min";
-        rd.ph.textContent = { idle: "جاهز", pump: "سحب", decay: "Decay test", done: "انتهى" }[ph];
+        rd.ph.textContent = { idle: "جاهز", pump: "سحب", decay: "Decay test", done: "انتهى" }[ph] + (L.on ? " ⏩×360" : "");
         rd.tone("m", m <= 500 ? "ok" : m <= 1000 ? "warn" : "");
         lineP.setAttribute("points", ptsP.join(" ")); lineD.setAttribute("points", ptsD.join(" "));
         dot.setAttribute("cx", gx(t)); dot.setAttribute("cy", gy(m));
         const pumping = ph === "pump";
         fan.classList.toggle("acv-sims-spin", pumping && !reduce());
+        pumpG.classList.toggle("acv-sims-vib", pumping && !reduce());
+        dot.classList.toggle("acv-sims-pulse", L.on && !reduce());
         flow.classList.toggle("acv-sims-flowon", pumping && !reduce());
         lever.style.transform = ph === "decay" || ph === "done" ? "rotate(90deg)" : "";
         vl.textContent = ph === "decay" || ph === "done" ? "مغلق" : "مفتوح";
         isoLine.style.display = tIso != null ? "" : "none"; if (tIso != null) { isoLine.setAttribute("x1", gx(tIso)); isoLine.setAttribute("x2", gx(tIso)); }
-        bP.disabled = ph !== "idle"; bI.disabled = ph !== "pump";
+        bP.disabled = ph !== "idle"; bI.disabled = ph !== "pump"; bA.disabled = L.on;
       }
       function push() { const pt = `${gx(t).toFixed(1)},${gy(micron()).toFixed(1)}`; (ph === "pump" ? ptsP : ptsD).push(pt); }
       function reset() {
-        L.stop(); ph = "idle"; t = 0; tIso = null; mIso = null; ptsP = []; ptsD = []; acc = 0; draw();
+        L.stop(); ph = "idle"; t = 0; tIso = null; mIso = null; ptsP = []; ptsD = []; acc = 0; autoRun = false; draw();
         inf.set("الهدف: نزول تحت <b>500 micron</b>، ثم أغلق الصمام بين المضخة والنظام وراقب 10–15 دقيقة: يجب أن <b>يثبت تحت 1000</b>. ساعة الـ micron تُركّب على النظام وليس على المضخة.", "info");
         oilT.textContent = "OIL";
       }
       function startPump() {
         if (ph !== "idle") return; ph = "pump"; push();
         inf.set("المضخة تسحب… راقب الرسم: الهبوط سريع في البداية ثم يبطئ. استعمل hoses قصيرة وواسعة وانزع الـ Schrader cores لتسريع السحب.", "info");
-        if (reduce()) { t = 35; ptsP = []; for (let x = 0; x <= 35; x += 0.5) ptsP.push(`${gx(x).toFixed(1)},${gy(Math.pow(10, curve[scn](x))).toFixed(1)}`); draw(); pumpMsg(); return; }
-        L.start();
+        if (reduce()) { t = 35; ptsP = []; for (let x = 0; x <= 35; x += 0.5) ptsP.push(`${gx(x).toFixed(1)},${gy(Math.pow(10, curve[scn](x))).toFixed(1)}`); draw(); pumpMsg(); if (autoRun) isolate(); return; }
+        L.start(); draw();
       }
       function pumpMsg() {
         const mm = micron();
@@ -951,11 +1102,13 @@
       function step(dt) {
         const d = dt * SPEED; t += d; acc += d;
         if (ph === "pump") {
-          if (t >= PUMPMAX) { t = PUMPMAX; push(); draw(); pumpMsg(); return false; }
+          // time-lapse: close the valve once below 500 (or after 35 min if it never gets there)
+          if (autoRun && (micron() <= 480 || t >= 35)) { push(); pumpMsg(); isolate(); return false; }
+          if (t >= PUMPMAX) { t = PUMPMAX; push(); L.stop(); draw(); pumpMsg(); return false; }
           if (acc >= 0.3) { acc = 0; push(); }
           if (Math.abs(t - 25) < d) pumpMsg();
         } else if (ph === "decay") {
-          if (t - tIso >= DECAY) { t = tIso + DECAY; push(); ph = "done"; draw(); verdict(); return false; }
+          if (t - tIso >= DECAY) { t = tIso + DECAY; push(); ph = "done"; L.stop(); draw(); verdict(); return false; }
           if (acc >= 0.3) { acc = 0; push(); }
         }
         draw();
@@ -970,6 +1123,7 @@
         inf.set(msg, tone);
       }
       reset();
+      if (p.auto) { autoRun = true; startPump(); } // ticks only while visible
     },
   });
 
@@ -1016,6 +1170,7 @@
       S("line", { x1: 34, y1: 24, x2: 39, y2: 17, class: "acv-sims-mini-n" }, svg); S("line", { x1: 62, y1: 24, x2: 66, y2: 31, class: "acv-sims-mini-n" }, svg);
       T(svg, 48, 246, "Regulator", "acv-sims-ax");
       S("path", { d: "M70 45 C110 45 110 120 140 120", class: "acv-sims-hose acv-sims-hose-y" }, svg);
+      const n2flow = S("path", { d: "M70 45 C110 45 110 120 140 120", class: "acv-sims-vflow" }, svg);
       S("path", { d: "M290 120 C320 120 320 120 330 120", class: "acv-sims-hose acv-sims-hose-hi" }, svg);
       S("rect", { x: 330, y: 60, width: 62, height: 110, rx: 6, class: "acv-sims-unit" }, svg);
       S("circle", { cx: 361, cy: 110, r: 22, class: "acv-sims-grille" }, svg);
@@ -1034,7 +1189,7 @@
       const lineM = S("polyline", { class: "acv-sims-pmeas" }, gsv);
       const dot = S("circle", { r: 5, class: "acv-sims-dot" }, gsv);
       const L = loop(host, step);
-      let h, pts, ptsE, decided, rate;
+      let h, pts, ptsE, decided, rate, fill = 1;
       function random() {
         scn = ["tight", "tight", "small", "leak"][Math.floor(Math.random() * 4)];
         T0 = 18 + Math.round(Math.random() * 16); T1 = T0 + Math.round((Math.random() - 0.6) * 16);
@@ -1069,7 +1224,7 @@
         dot.setAttribute("cx", gx(h)); dot.setAttribute("cy", gy(pm));
       }
       function reset() {
-        L.stop(); h = 0; decided = false;
+        L.stop(); h = 0; decided = false; fill = 1; n2flow.classList.remove("acv-sims-flowon");
         rate = { tight: 0, small: 0.03 * 24 / HRS * (P0 / 38), leak: 0.15 * 24 / HRS * (P0 / 38) }[scn] * (HRS === 24 ? 1 : 0.6);
         pts = [`${gx(0)},${0}`]; ptsE = [];
         frame(); pts = [`${gx(0).toFixed(1)},${gy(P0).toFixed(1)}`];
@@ -1083,6 +1238,12 @@
         draw();
       }
       function step(dt) {
+        if (fill < 1) { // charging nitrogen through the regulator: needle climbs to the test pressure
+          fill = Math.min(1, fill + dt / 1.4);
+          const pv = P0 * (1 - Math.pow(1 - fill, 2)); G.set(pv, f(pv, 1)); rd.p1.textContent = f(pv, 1) + " bar";
+          if (fill >= 1) { n2flow.classList.remove("acv-sims-flowon"); draw(); }
+          return;
+        }
         h = Math.min(HRS, h + (dt * HRS) / 5);
         pts.push(`${gx(h).toFixed(1)},${gy(pMeas(h)).toFixed(1)}`);
         draw();
@@ -1091,6 +1252,7 @@
       function start() {
         if (P0 > PS) return; reset(); bS.disabled = true;
         if (reduce()) { for (let i = 1; i <= 40; i++) { h = (i / 40) * HRS; pts.push(`${gx(h).toFixed(1)},${gy(pMeas(h)).toFixed(1)}`); } draw(); end(); return; }
+        fill = 0; G.snap(0); n2flow.classList.add("acv-sims-flowon");
         L.start();
       }
       function end() {
@@ -1132,7 +1294,7 @@
       let ref = names.includes(p.ref) ? p.ref : SC_DEF[p.ref] ? p.ref : names[0];
       if (!names.includes(ref)) names.unshift(ref);
       let charge = +p.charge > 0 ? Math.round(+p.charge) : SC_DEF[ref] || 500;
-      let gross, tare, added, pulse = "m", open = false;
+      let gross, tare, added, pulse = "m", open = false, pend = 0, rate = 0, flowA = null;
       const root = shell(host, "acv-sims-scale");
       chips(root, names, ref, (x) => { ref = x; charge = SC_DEF[x] || 500; inC.value = charge; reset(); }, "الغاز");
       const cr = H("label", { class: "acv-sims-in acv-sims-in1" }, root);
@@ -1143,6 +1305,7 @@
       const svg = mkSvg(st, 400, 250, "ميزان شحن فريون عليه قنينة موصولة بالجهاز");
       const ctl = H("div", { class: "acv-sims-row" }, root);
       const bZ = btn(ctl, "ZERO / TARE", "", () => { tare = gross; update("zero"); });
+      bZ.setAttribute("aria-label", "تصفير الميزان مع القنينة");
       const bO = btn(ctl, "افتح الصمام (نبضة)", "acv-sims-primary", pulseIn);
       btn(ctl, "↺", "", reset, "من جديد");
       const pc = chips(root, [["l", "نبضة كبيرة"], ["m", "متوسطة"], ["s", "صغيرة"]], pulse, (x) => { pulse = x; }, "حجم النبضة");
@@ -1173,6 +1336,7 @@
       const lmode = T(svg, 346, 232, "", "acv-sims-jl");
       const warnG = S("g", {}, svg);
       function reset() {
+        if (flowA) endFlow();
         open = false; added = 0; tare = null;
         const can = charge <= 300 ? 420 : charge <= 2000 ? 11300 : 13600;
         gross = can + (charge <= 300 ? 180 : 4200);
@@ -1200,12 +1364,22 @@
         if (tare == null) { update("notare"); return; }
         const base = { l: Math.max(5, charge * 0.12), m: Math.max(2, charge * 0.035), s: charge <= 300 ? 1 : Math.max(2, charge * 0.008) }[pulse];
         const g = Math.max(0.5, base * (0.75 + Math.random() * 0.5));
-        added += g; gross -= g; open = true;
-        valve.style.transform = "rotate(-35deg)";
-        flow.classList.remove("acv-sims-flowon"); void flow.getBBox(); if (!reduce()) flow.classList.add("acv-sims-flowon");
-        clearTimeout(host._sc); host._sc = setTimeout(() => { valve.style.transform = ""; open = false; }, 450);
-        update();
+        open = true; valve.style.transform = "rotate(-35deg)";
+        if (reduce()) {
+          added += g; gross -= g;
+          clearTimeout(host._sc); host._sc = setTimeout(() => { valve.style.transform = ""; open = false; }, 450);
+          update(); return;
+        }
+        // gas flows over ~0.8 s: the display counts the grams down as they leave the cylinder
+        pend += g; rate = Math.max(pend / 0.8, 3);
+        flow.classList.add("acv-sims-flowing"); cyl.classList.add("acv-sims-frost");
+        if (!live(flowA)) flowA = anim(host, (dt) => {
+          const d = Math.min(pend, rate * dt); pend -= d; added += d; gross -= d;
+          if (pend <= 1e-6) { pend = 0; endFlow(); update(); return false; }
+          update("flow");
+        });
       }
+      function endFlow() { unanim(flowA); flowA = null; pend = 0; open = false; valve.style.transform = ""; flow.classList.remove("acv-sims-flowing"); cyl.classList.remove("acv-sims-frost"); }
       function update(ev) {
         const disp = tare == null ? gross : -(tare - gross);
         lcd.textContent = tare == null ? (gross >= 1000 ? (gross / 1000).toFixed(3) + " kg" : Math.round(gross) + " g") : Math.round(disp) + " g";
@@ -1218,6 +1392,7 @@
         pf.dataset.tone = a > charge + t ? "bad" : a >= charge - t ? "ok" : "";
         bZ.disabled = tare != null && added > 0;
         bO.disabled = a > charge + t;
+        if (ev === "flow") return; // numbers only while gas is flowing
         let msg, tone = "info";
         const A3 = /A3/.test(cls()), A2L = /A2L/.test(cls());
         const blend = (tb[ref] && tb[ref].blend) || (FB[ref] && FB[ref].blend);
@@ -1257,7 +1432,8 @@
       chips(root, bl.map((x) => [x, "B " + x]), B, (x) => { B = x; draw(); }, "قيمة B");
       const st = stage(root);
       const svg = mkSvg(st, 400, 340, "حساس NTC موصول بملتيميتر ومنحنى المقاومة مع الحرارة");
-      const sl = slider(root, { label: "حرارة الحساس", min: -30, max: 100, step: 0.5, value: t, fmt: (v) => f(v, 1) + " °C", onInput: (v) => { t = v; update(); } });
+      let ts = t, driftA = null; // ts = sensor temperature: follows the slider with a thermal lag
+      const sl = slider(root, { label: "حرارة الحساس", min: -30, max: 100, step: 0.5, value: t, fmt: (v) => f(v, 1) + " °C", onInput: (v) => { t = v; drift(); } });
       const rd = readouts(root, [["t", "الحرارة"], ["r", "المقاومة"]]);
       const inf = info(root);
       // check mode
@@ -1270,13 +1446,25 @@
       btn(ck, "تحقّق", "acv-sims-primary", check);
       const cOut = H("div", { class: "acv-sims-info", "aria-live": "polite" }, ck); cOut.style.display = "none";
       // illustration
-      S("rect", { x: 6, y: 30, width: 168, height: 26, rx: 13, class: "acv-sims-pipe-cu" }, svg);
+      // heat shimmer above a hot pipe / frost crystals on a cold one
+      const fx = S("g", {}, svg);
+      const waves = S("g", { class: "acv-sims-waves" }, fx);
+      [30, 90, 150].forEach((x0, i) => S("path", { d: `M${x0} 24 q-5 -5 0 -10 q5 -5 0 -10`, class: "acv-sims-wave", style: `animation-delay:${i * 0.35}s` }, waves));
+      const frost = S("g", { class: "acv-sims-frostg" }, fx);
+      [[24, 33], [52, 52], [130, 34], [160, 50], [112, 53]].forEach(([x0, y0]) => S("path", { d: `M${x0 - 4} ${y0}h8M${x0} ${y0 - 4}v8M${x0 - 3} ${y0 - 3}l6 6M${x0 + 3} ${y0 - 3}l-6 6`, class: "acv-sims-flake" }, frost));
+      const pipe = S("rect", { x: 6, y: 30, width: 168, height: 26, rx: 13, class: "acv-sims-pipe-cu" }, svg);
+      svg.appendChild(frost);
       S("path", { d: "M70 24 h56 v38 h-56 z", class: "acv-sims-clip" }, svg);
       S("ellipse", { cx: 98, cy: 43, rx: 16, ry: 11, class: "acv-sims-bead" }, svg);
       S("path", { d: "M94 54 C94 96 160 104 196 100 M102 54 C104 90 164 112 196 108", class: "acv-sims-ntcw" }, svg);
       S("rect", { x: 192, y: 94, width: 24, height: 20, rx: 3, class: "acv-sims-plug" }, svg);
-      T(svg, 40, 84, "NTC", "acv-sims-lab2");
-      const ttxt = T(svg, 40, 106, "", "acv-sims-lcdt");
+      // reference thermometer
+      S("rect", { x: 14, y: 66, width: 14, height: 70, rx: 7, class: "acv-sims-thermo" }, svg);
+      const merc = S("rect", { x: 18.5, width: 5, rx: 2.5, class: "acv-sims-merc" }, svg);
+      const bulb = S("circle", { cx: 21, cy: 140, r: 8, class: "acv-sims-bulb" }, svg);
+      [-20, 0, 20, 40, 60, 80, 100].forEach((v) => S("line", { x1: 28, x2: 32, y1: 132 - ((v + 30) / 130) * 62, y2: 132 - ((v + 30) / 130) * 62, class: "acv-sims-tk" }, svg));
+      T(svg, 68, 84, "NTC", "acv-sims-lab2");
+      const ttxt = T(svg, 68, 106, "", "acv-sims-lcdt");
       const M = dmm(svg, 262, 6, 130, 132, { unit: "kΩ", tag: "", marks: ["V~", "Ω", "µF"], sel: 1 });
       // compact dmm: hide dial (no space) -> redraw jacks positions
       M.g.querySelectorAll(".acv-sims-dialring,.acv-sims-dial,.acv-sims-dialp,.acv-sims-dialm").forEach((e) => e.remove());
@@ -1304,15 +1492,31 @@
         update();
       }
       const fmtK = (r) => (r >= 100 ? f(r, 1) : r >= 10 ? f(r, 2) : f(r, 3));
-      function update() {
-        const r = Rk(t);
-        M.lcd.textContent = fmtK(r); ttxt.textContent = f(t, 1) + " °C";
-        rd.t.textContent = f(t, 1) + " °C"; rd.r.textContent = fmtK(r) + " kΩ";
-        const x = sx(t), y = sy(r);
+      function drift() {
+        const host_ = hostOf(svg);
+        if (reduce() || !host_) { ts = t; update(); return; }
+        if (!live(driftA)) driftA = anim(host_, (dt) => {
+          ts += (t - ts) * (1 - Math.exp(-dt / 0.45));
+          if (Math.abs(t - ts) < 0.05) { ts = t; update(); return false; }
+          update(true);
+        });
+      }
+      function update(moving) {
+        const tt_ = ts, r = Rk(tt_);
+        M.lcd.textContent = fmtK(r); ttxt.textContent = f(tt_, 1) + " °C";
+        rd.t.textContent = f(tt_, 1) + " °C"; rd.r.textContent = fmtK(r) + " kΩ";
+        const fr = clamp((tt_ + 30) / 130, 0, 1); merc.setAttribute("y", 132 - fr * 62); merc.setAttribute("height", 6 + fr * 62);
+        const hot_ = clamp((tt_ - 25) / 60, 0, 1), cold = clamp((10 - tt_) / 30, 0, 1);
+        const tint = hot_ > 0 ? `color-mix(in srgb, var(--orange) ${Math.round(hot_ * 65)}%, #c06a3a)` : `color-mix(in srgb, var(--blue) ${Math.round(cold * 55)}%, #c06a3a)`;
+        pipe.style.fill = tint; merc.style.fill = bulb.style.fill = tt_ < 10 ? "var(--blue)" : "var(--bad)";
+        waves.classList.toggle("acv-sims-on", tt_ > 45 && !reduce()); waves.style.display = tt_ > 45 ? "" : "none";
+        frost.style.display = tt_ < 0 ? "" : "none";
+        const x = sx(tt_), y = sy(r);
         dot.setAttribute("cx", x); dot.setAttribute("cy", y);
         xh.setAttribute("x1", x); xh.setAttribute("x2", x); xh.setAttribute("y1", y); xh.setAttribute("y2", Y1);
         yh.setAttribute("x1", X0); yh.setAttribute("x2", x); yh.setAttribute("y1", y); yh.setAttribute("y2", y);
-        inf.set(`<bdi dir="ltr">R = R25 × e<sup>B(1/T − 1/298.15)</sup></bdi> (T بالكلفن). كلما <b>زادت</b> الحرارة <b>نقصت</b> المقاومة. حساس <bdi dir="ltr">${r25} kΩ · B${B}</bdi> عند ${f(t, 1)}°C ≈ <b>${fmtK(r)} kΩ</b>. قِس والحساس مفصول عن الـ PCB.`, "info");
+        if (moving) return;
+        inf.set(`<bdi dir="ltr">R = R25 × e<sup>B(1/T − 1/298.15)</sup></bdi> (T بالكلفن). كلما <b>زادت</b> الحرارة <b>نقصت</b> المقاومة. حساس <bdi dir="ltr">${r25} kΩ · B${B}</bdi> عند ${f(tt_, 1)}°C ≈ <b>${fmtK(r)} kΩ</b>. قِس والحساس مفصول عن الـ PCB.`, "info");
       }
       function check() {
         const T_ = parseFloat(iT.value); const raw = String(iR.value).trim().toUpperCase().replace(",", ".");
