@@ -24,7 +24,7 @@ const words = (s) => String(s || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filt
 export function retrieve(kb, c) {
   const dev = c.device, sym = new Set(c.symptoms || []);
   const text = new Set(words(`${c.description} ${c.hypotheses} ${c.error_code}`));
-  const guides = (kb.guides || []).filter((g) => g.domain === dev || (g.domain === "general" && dev !== "washer"))
+  const guides = (kb.guides || []).filter((g) => g.domain === dev || (g.domain === "general" && dev !== "washer" && dev !== "solar"))
     .map((g) => {
       let s = 0;
       for (const k of g.symptoms || []) if (sym.has(k)) s += 3;
