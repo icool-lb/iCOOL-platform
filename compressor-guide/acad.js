@@ -195,8 +195,8 @@ function certHTML(ce) {
   const url = `${location.origin}${location.pathname}?cert=${encodeURIComponent(ce.serial)}`;
   const dt = new Date(ce.issued_at).toLocaleDateString("ar-LB-u-nu-latn", { day: "numeric", month: "long", year: "numeric" });
   const lg = logoSrc();
-  const big = ce.course === "all" || /^فني iCOOL معتمد/.test(ce.title || "");
-  return `<div class="cert${big ? " cert-big" : ""}" id="cert-card"><div class="cert-in">
+  const sol = ce.course === "solar-all" || /^فني طاقة شمسية/.test(ce.title || ""); const big = sol || ce.course === "all" || /^فني iCOOL معتمد/.test(ce.title || "");
+  return `<div class="cert${big ? " cert-big" : ""}${sol ? " cert-sol" : ""}" id="cert-card"><div class="cert-in">
     <span class="cert-c c-tl"></span><span class="cert-c c-tr"></span><span class="cert-c c-bl"></span><span class="cert-c c-br"></span>
     ${lg ? `<img class="cert-wm" src="${lg}" alt=""><img class="cert-logo" src="${lg}" alt="iCOOL">` : ""}
     <div class="cert-acad">أكاديمية iCOOL للتدريب الفني</div>
@@ -204,8 +204,8 @@ function certHTML(ce) {
     <div class="cert-orn"><i></i></div>
     <div class="cert-l">تشهد أكاديمية iCOOL بأنّ الفني</div>
     <div class="cert-name${(ce.name || "").length > 26 ? " xlong" : (ce.name || "").length > 20 ? " long" : ""}">${esc(ce.name)}</div>
-    <div class="cert-l2">${big ? "اجتاز بنجاح جميع دورات البرنامج الشامل، ويُمنح لقب" : "قد أتمّ بنجاح جميع دروس واختبارات"}</div>
-    <div class="cert-title${!big && (ce.title || "").length > 30 ? " long" : ""}">${esc(big ? "فني iCOOL معتمد" : ce.title)}</div>
+    <div class="cert-l2">${sol ? "اجتاز بنجاح جميع دورات الطاقة الشمسية، ويُمنح لقب" : big ? "اجتاز بنجاح جميع دورات البرنامج الشامل، ويُمنح لقب" : "قد أتمّ بنجاح جميع دروس واختبارات"}</div>
+    <div class="cert-title${!big && (ce.title || "").length > 30 ? " long" : ""}">${esc(sol ? "فني طاقة شمسية iCOOL معتمد" : big ? "فني iCOOL معتمد" : ce.title)}</div>
     ${ce.score != null ? `<div class="cert-res">بمعدل <b dir="ltr">${ce.score}%</b> — تقدير <b>${certGrade(ce.score)}</b></div>` : ""}
     <div class="cert-foot">
       <div class="cert-f">تاريخ الإصدار<b>${dt}</b></div>

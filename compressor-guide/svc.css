@@ -252,7 +252,7 @@ textarea{font:inherit;color:inherit;width:100%;padding:10px 12px;border:1.5px so
 .cert-name.long{font-size:6.4cqw}.cert-name.xlong{font-size:5.2cqw}.cert-title.long{font-size:4.4cqw}
 .cert-res{margin-top:1.8cqw;font-size:3.6cqw;font-weight:700;color:#14222f;background:#fbf6ea;border:.2cqw solid #c9a24a;border-radius:10cqw;padding:.6cqw 4cqw}
 .cert-res b{color:#F1471E;font-weight:800}
-.cert-big .cert-title{font-size:6.2cqw;color:#F1471E}
+.cert-big .cert-title{font-size:6.2cqw;color:#F1471E}.cert-sol .cert-title{font-size:5.2cqw}
 .cert-foot{margin-top:auto;padding-top:1cqw;width:100%;display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:3cqw}
 .cert-f{font-size:2.6cqw;color:#5b6977;line-height:1.5}
 .cert-f b{display:block;font-size:3.1cqw;color:#14222f;font-weight:700;border-top:.25cqw solid #14222f;padding-top:1cqw;margin-top:2cqw;white-space:nowrap}
