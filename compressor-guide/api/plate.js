@@ -19,10 +19,10 @@ Return ONLY a JSON object, no prose, with exactly these keys (use null when a va
  "legible": true or false (false if the photo is not a compressor nameplate or too blurry)
 }`;
 
-const PROMPT_APPLIANCE = `You are reading the rating label / nameplate of a home or commercial appliance (refrigerator, freezer, cold-room condensing unit, air conditioner indoor/outdoor unit, or washing machine) from a photo.
+const PROMPT_APPLIANCE = `You are reading the rating label / nameplate of a home or commercial appliance (refrigerator, freezer, cold-room condensing unit, air conditioner indoor/outdoor unit, washing machine, or a solar inverter / LiFePO4 battery / PV module label — device "solar") from a photo.
 Return ONLY a JSON object, no prose, with these keys (null when not printed or not legible; never guess):
 {
- "device": "fridge | coldroom | ac | washer | null",
+ "device": "fridge | coldroom | ac | washer | solar | null",
  "brand": "manufacturer as printed",
  "model": "the MODEL number exactly as printed",
  "candidates": ["other codes that could be the model (type, product code, serial prefix), most likely first"],

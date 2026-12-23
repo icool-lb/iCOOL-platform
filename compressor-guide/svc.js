@@ -12,6 +12,7 @@ const DEVICES = {
   coldroom: { ar: "غرفة تبريد", sub: "تبريد وتجميد", tone: "cold" },
   ac: { ar: "مكيف", sub: "سبليت وإنفرتر", tone: "mid" },
   washer: { ar: "غسالة", sub: "أمامية وعلوية", tone: "heat" },
+  solar: { ar: "طاقة شمسية", sub: "إنفرتر، بطاريات، ألواح", tone: "sun" },
 };
 const SYM = {
   fridge: { not_cooling: "لا يبرد", weak_cooling: "تبريد ضعيف", freezer_ok_fridge_warm: "الفريزر يبرد والبراد لا", compressor_not_starting: "الكمبروسير لا يشتغل", compressor_clicks: "يطقطق ويفصل", runs_nonstop: "يشتغل بلا توقف", short_cycling: "يشتغل ويفصل بسرعة", ice_buildup: "تراكم جليد", water_leak: "تسريب ماء", noise: "صوت غير طبيعي", high_amps: "أمبير عالي", trips_breaker: "يفصّل القاطع", frost_on_suction: "ثلج على خط السحب", light_or_fan_issue: "الضو / المروحة" },
@@ -25,6 +26,8 @@ const OBS = {
   ac: [["refrigerant", "الفريون", "R410A"], ["voltage", "الجهد V", ""], ["amps", "الأمبير A", ""], ["suction_bar", "ضغط السحب bar", ""], ["return_air_c", "هواء راجع °C", ""], ["supply_air_c", "هواء خارج °C", ""], ["ambient_c", "الحرارة الخارجية °C", ""]],
   washer: [["voltage", "الجهد V", ""], ["water_pressure", "ضغط الماء", "ضعيف/جيد"], ["program", "البرنامج / المرحلة", ""], ["age_years", "عمر الجهاز (سنة)", ""]],
 };
+SYM.solar = { no_pv_input: "لا إنتاج من الألواح (PV 0 W)", low_yield: "إنتاج ضعيف", battery_not_charging: "البطارية لا تشحن", battery_drains_fast: "البطارية تفرغ بسرعة", bms_comm_error: "خطأ اتصال BMS", soc_inaccurate: "نسبة الشحن SOC غير دقيقة", inverter_overload_trip: "يفصل على حمل زائد", generator_disconnects: "يفصل / لا يقبل المولد", grid_disconnects: "يفصل عن الشبكة (الدولة)", iso_fault: "خطأ عزل ISO / تسريب أرضي", overheating: "حرارة عالية / المروحة", no_output: "لا يوجد خرج AC", trips_breaker: "يفصّل القاطع / RCD", ct_export: "يصدّر للشبكة رغم Zero export", noise: "صوت / طنين", error_code: "كود / إنذار على الشاشة" };
+OBS.solar = [["pv_voc", "Voc الـ string V", ""], ["pv_w", "إنتاج PV W", ""], ["bat_v", "جهد البطارية V", "51.2"], ["soc", "SOC %", ""], ["ac_in_v", "جهد الدولة/المولد V", "230"], ["ac_in_hz", "تردد المولد Hz", "50"], ["load_w", "الحمل W", ""], ["inv_temp", "حرارة الإنفرتر/البطارية °C", ""]];
 /* extra symptoms (merged into SYM) */
 Object.assign(SYM.fridge, { door_seal: "عازل الباب لا يسكّر", bad_smell: "رائحة", display_error: "كود / إنذار على الشاشة", ice_maker: "صانع الثلج / الماء", hot_sides: "جوانب البراد حامية جداً", freezer_warm: "الفريزر لا يجمّد", overcooling: "يجمّد في قسم البراد", oil_stain: "بقعة زيت على الأنابيب", after_power_cut: "توقف بعد انقطاع كهرباء" });
 Object.assign(SYM.coldroom, { oil_leak: "تسريب زيت", noise: "صوت غير طبيعي", trips_breaker: "يفصّل القاطع", fan_not_running: "مروحة المبخر لا تدور", condenser_fan: "مروحة المكثف لا تدور", hp_trip: "يفصل على HP", lp_trip: "يفصل على LP", frost_on_suction: "ثلج على خط السحب" });
@@ -36,6 +39,8 @@ const CAUSES = {
   ac: ["نقص فريون / تسريب", "مكثف الكمبروسير", "مكثف مروحة الخارجي", "فلتر / مبخر متسخ", "كونتاكتور", "بورد الداخلي", "بورد الخارجي / IPM", "حساس حرارة NTC", "كمبروسير", "صمام 4 اتجاه", "EEV / صمام إلكتروني", "تصريف مسدود", "كابل الاتصال", "جهد منخفض / كهرباء", "مكثف خارجي متسخ", "شحنة زائدة", "موتور المروحة"],
   washer: ["مضخة التصريف", "فلتر المضخة مسدود", "صمام المياه", "حساس المستوى / بريسوستات", "قفل الباب", "فحمات الموتور", "الموتور / التاكو", "السير", "البيليات (رولمان) / الجوان", "السخان", "حساس NTC", "البورد", "خرطوم / جوان الباب", "اختلال توازن الحمولة", "الماصّات / السوست", "Hall sensor (Direct Drive)"],
 };
+CAUSES.solar = ["إعدادات الإنفرتر (نوع البطارية / وضع العمل)", "اتصال BMS (كابل / بروتوكول / DIP)", "بطارية / خلايا غير متوازنة", "String مفتوح / MC4 محروق", "قطبية معكوسة", "Voc أعلى من حد الإنفرتر (برد)", "خطأ عزل ISO (ماء / كابل مقشور)", "تظليل / أوساخ / توجيه خاطئ", "تردد أو جهد المولد خارج الحدود", "مولد / اشتراك صغير على الشحن + الحمل", "CT معكوس أو بمكان خاطئ", "حمل زائد / تيار إقلاع (مكيف، مضخة)", "حرارة عالية / مروحة الإنفرتر", "Neutral-Earth / RCD", "برّاغي / وصلات بطارية سائبة", "عطل داخلي (بورد / IGBT)", "Firmware"];
+CHECKS.solar = ["قراءة الكود وسجل الأعطال", "قياس Voc لكل string", "قياس Isc / تيار الـ string (clamp DC)", "فحص العزل (Insulation test)", "قياس جهد البطارية عند الإنفرتر والبطارية", "فحص اتصال BMS (CAN/RS485)", "مراجعة إعدادات البطارية ووضع العمل", "قياس جهد وتردد المولد", "فحص اتجاه CT", "فحص MC4 والكابلات (حرارة / حروق)", "شد براغي البطارية والـ busbar", "فحص الـ SPD والفيوزات gPV", "قياس الحمل الفعلي", "فحص التأريض و N-PE", "تحديث Firmware"];
 const ONSET = ["فجأة", "تدريجياً خلال أيام", "بعد انقطاع / رجوع الكهرباء", "بعد تبديل اشتراك / مولد", "بعد تصليح سابق", "بعد نقل الجهاز", "بعد تركيب جديد", "بعد عاصفة / صاعقة", "متقطع (يجي ويروح)"];
 const CHECKS = {
   fridge: ["قياس الجهد", "قياس الأمبير", "فحص ملفات الكمبروسير C-S-R", "فحص العزل (Megger)", "فحص الريليه / PTC", "فحص الأوفرلود", "فحص المكثف µF", "تركيب ساعة ضغط", "فحص التسريب", "فحص الترموستات", "فحص سخان الديفروست", "فحص حساس الديفروست", "فحص المراوح", "تنظيف المكثف"],
@@ -117,6 +122,7 @@ const icon = (d) => ({
   coldroom: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 42V16l18-10 18 10v26z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><rect x="17" y="24" width="14" height="18" fill="none" stroke="currentColor" stroke-width="3"/><path d="M24 11v8M20.5 13l7 4M27.5 13l-7 4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   ac: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="4" y="10" width="40" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><path d="M10 21h28M14 32c0 4-3 4-3 8M24 32c0 4-3 4-3 8M34 32c0 4-3 4-3 8" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/></svg>',
   washer: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="4" width="32" height="40" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="24" cy="27" r="10" fill="none" stroke="currentColor" stroke-width="3"/><path d="M14 11h6M32 11h2" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M18 28c3 2 9 2 12-2" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>',
+  solar: '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="13" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M13 2v2M13 20v2M3 12h2M21 12h2M6 5l1.4 1.4M18.6 17.6 20 19M6 19l1.4-1.4M18.6 6.4 20 5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M20 26h24l-4 14H16z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M32 26l-2 14M19 33h23" stroke="currentColor" stroke-width="2.2"/><path d="M29 40v5M24 45h10" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
   general: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M30 6a10 10 0 0 0-9 14L7 34a4 4 0 0 0 6 6l14-14a10 10 0 0 0 14-9l-6 6-6-2-2-6z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>',
 }[d] || "");
 
@@ -173,7 +179,7 @@ const xlScore = (A, B, idf) => { let s = 0; for (const [t, a] of A) { const b = 
 // guides most related to a piece of text on the same device (general guides allowed)
 function relGuides(dev, text, n = 2, min = 12) {
   const X = xlIndex(), W = text instanceof Map ? text : new Map(xlWords(text).map((t) => [t, 1]));
-  return X.guides.map((g, i) => ({ g, s: (g.domain === dev ? 1 : g.domain === "general" ? 0.7 : 0) * xlScore(W, X.gw[i], X.idf) }))
+  return X.guides.map((g, i) => ({ g, s: (g.domain === dev ? 1 : g.domain === "general" && dev !== "solar" ? 0.7 : 0) * xlScore(W, X.gw[i], X.idf) }))
     .filter((o) => o.s >= min).sort((a, b) => b.s - a.s).slice(0, n).map((o) => o.g);
 }
 function relLessons(guideIds, n = 3) {
@@ -247,10 +253,17 @@ function setTab(t) {
 let DMODE = "find"; // "find" (search page) | "wizard" (AI engineer form)
 const FQ = { q: "", dev: "", P: null, plat: null, platKey: "" };
 const nrm = (s) => normA(String(s || "").replace(/[\u064B-\u0652\u0640]/g, ""));
-const DEV_W = { fridge: ["براد", "فريزر", "ثلاجه", "تلاجه", "fridge", "freezer", "refrigerator"], coldroom: ["غرفهتبريد", "غرفهتجميد", "برادغرفه", "كولدروم", "coldroom", "walkin"], ac: ["مكيف", "سبليت", "تكييف", "كونديشن", "split", "ac", "aircon"], washer: ["غساله", "washer", "washing"] };
+const DEV_W = { solar: ["طاقهشمسيه", "الطاقهالشمسيه", "سولار", "انفرترشمسي", "الواحشمسيه", "بطاريهليثيوم", "solar", "deye", "felicity", "growatt", "pylontech"], fridge: ["براد", "فريزر", "ثلاجه", "تلاجه", "fridge", "freezer", "refrigerator"], coldroom: ["غرفهتبريد", "غرفهتجميد", "برادغرفه", "كولدروم", "coldroom", "walkin"], ac: ["مكيف", "سبليت", "تكييف", "كونديشن", "split", "ac", "aircon"], washer: ["غساله", "washer", "washing"] };
 const BR_AR = { "الجي": "LG", "سامسونج": "Samsung", "سامسونغ": "Samsung", "بيكو": "Beko", "ميديا": "Midea", "ميدي": "Midea", "جري": "Gree", "غري": "Gree", "قري": "Gree", "بوش": "Bosch", "سيمنز": "Siemens", "ويرلبول": "Whirlpool", "اريستون": "Ariston", "اندسيت": "Indesit", "هايير": "Haier", "دايكن": "Daikin", "ميتسوبيشي": "Mitsubishi", "توشيبا": "Toshiba", "هيتاشي": "Hitachi", "شارب": "Sharp", "باناسونيك": "Panasonic", "فستل": "Vestel", "كاندي": "Candy", "هوفر": "Hoover", "الكترولوكس": "Electrolux", "تيسيال": "TCL", "كارير": "Carrier", "يورك": "York", "دانفوس": "Danfoss", "ديكسل": "Dixell", "اليويل": "Eliwell", "كوبلاند": "Copeland", "امبراكو": "Embraco", "تيكومسيه": "Tecumseh", "سيكوب": "Secop", "هايسنس": "Hisense", "جنرال": "General", "كارل": "Carel", "زانوسي": "Zanussi", "دايو": "Daewoo", "كونكورد": "Concord", "اوكس": "AUX", "تكنو": "Tekno" };
 // colloquial Lebanese/Arabic → symptom keys per device (matched on normalised text without spaces)
 const SYM_W = [
+  [{ solar: "battery_not_charging" }, ["مابيشحن", "مايشحن", "ماعميشحن", "البطاريهمابتشحن", "البطاريهماعمتشحن", "لايشحن"]],
+  [{ solar: "no_pv_input" }, ["الالواحمابتعطي", "الالواحماعمتعطي", "مافيطاقه", "مافيانتاج", "الطاقهصفر", "pv0"]],
+  [{ solar: "low_yield" }, ["انتاجضعيف", "الانتاجقليل", "عمتعطيشوي", "الطاقهضعيفه"]],
+  [{ solar: "generator_disconnects" }, ["مابيقبلالمولد", "مابيسحبعالمولد", "بيفصلعالمولد", "المولدبيفصل", "مابيشتغلعالاشتراك", "بيفصلعالاشتراك"]],
+  [{ solar: "inverter_overload_trip" }, ["حملزائد", "اوفرلود", "overload", "بيفصلعالحمل"]],
+  [{ solar: "battery_drains_fast" }, ["البطاريهبتخلصبسرعه", "البطاريهبتفضى", "مابتطولالبطاريه", "بتخلصبسرعه"]],
+  [{ solar: "bms_comm_error" }, ["bms", "اتصالالبطاريه", "مابيقرالبطاريه", "مابيقرأالبطاريه"]],
   [{ fridge: "not_cooling", ac: "not_cooling", coldroom: "high_temp" }, ["مايبرد", "لايبرد", "ماعميبرد", "مشعميبرد", "مابيبرد", "مابرد", "مشمبرد", "ماعمبيبرد", "مابيبرّد", "سخن", "دافي", "حرارهمرتفعه"]],
   [{ fridge: "weak_cooling", ac: "weak_cooling", coldroom: "high_temp" }, ["تبريدضعيف", "تبريدخفيف", "بيبردشوي", "ضعيفبالتبريد", "مابيبردمنيح", "مشعميبردمنيح"]],
   [{ washer: "not_filling" }, ["ماعمتعبي", "ماتعبي", "لاتعبي", "لاتعبئ", "لاتسحبماء", "ماعمتسحبمي", "ماتسحبمي", "ماعمتفوتمي", "مابتعبي", "ماعمتاخدمي", "تعبيءبطيء", "بتعبيبطيء"]],
@@ -287,7 +300,7 @@ function parseQ(q, devHint) {
   for (const t of lat) { const b = BL.get(t.toLowerCase()); if (b) { P.brand = b; used.add(t); break; } }
   if (!P.brand) { const two = lat.map((t, i) => (t + " " + (lat[i + 1] || "")).toLowerCase()); const h = two.findIndex((t) => BL.has(t)); if (h >= 0) { P.brand = BL.get(two[h]); used.add(lat[h]); used.add(lat[h + 1]); } }
   if (!P.brand) for (const [a, b] of Object.entries(BR_AR)) if (n.includes(a)) { P.brand = BL.get(b.toLowerCase()) || b; break; }
-  const devs = P.device ? [P.device] : ["fridge", "ac", "washer", "coldroom"];
+  const devs = P.device ? [P.device] : ["fridge", "ac", "washer", "coldroom", "solar"];
   for (const t of lat) { if (used.has(t) || !/[a-z]/i.test(t) || !/\d/.test(t) || t.replace(/[^a-z0-9]/gi, "").length < 5) continue;
     for (const d of devs) { const f = famMatch(d, P.brand, t); if (f) { P.fam = f; P.model = t.toUpperCase(); P.device = P.device || d; P.brand = P.brand || f.b; break; } }
     if (P.model) { used.add(t); break; }
@@ -466,7 +479,7 @@ function renderWizard() {
         ${cbHTML({ id: "brand", label: d === "coldroom" ? "ماركة الكمبروسير / الوحدة" : "الشركة", items: brandItems(d), value: F.brand, free: true, dir: "ltr", ph: "LG, Samsung, Gree…", onChange: (v) => { readWizard(); F.brand = v; if (F.series && !famOf(d, v, F.series.split("|")[1])) F.series = ""; renderWizard(); setTimeout(() => { const n = $("#cb-series") || $("#wz-model"); n && n.focus(); }, 30); } })}
         ${d === "coldroom" ? cbHTML({ id: "unit", label: "نوع الوحدة", items: COLD_UNITS.map((x) => ({ v: x, l: x })), value: F.obs.unit_type || "", free: true, dir: "ltr" }) + cbHTML({ id: "ctrl", label: "الكنترولر", items: COLD_CTRL.map((x) => ({ v: x, l: x })), value: F.obs.controller || "", free: true, dir: "ltr" })
           : cbHTML({ id: "series", label: "السلسلة / عائلة الموديل", items: famItems, value: F.series, free: false, dir: "ltr", ph: fams.length ? `${fams.length} سلسلة — ابحث بالاسم أو بأول الموديل` : "اختر الشركة أولاً", onChange: (v) => { readWizard(); F.series = v; renderWizard(); } })}
-        <div class="field"><label for="wz-model">رقم الموديل (من اللوحة)</label><input id="wz-model" value="${esc(F.model)}" dir="ltr" placeholder="${d === "coldroom" ? "مثل ZB38KQE, FH4524Z" : "مثل F4V5RYP0W, AR12TXHQ"}" autocapitalize="characters"><div class="stat" id="wz-model-hit"></div></div>
+        <div class="field"><label for="wz-model">رقم الموديل (من اللوحة)</label><input id="wz-model" value="${esc(F.model)}" dir="ltr" placeholder="${d === "solar" ? "مثل SUN-8K-SG01LP1-EU, IVEM6048" : d === "coldroom" ? "مثل ZB38KQE, FH4524Z" : "مثل F4V5RYP0W, AR12TXHQ"}" autocapitalize="characters"><div class="stat" id="wz-model-hit"></div></div>
         ${cbHTML({ id: "err", label: "كود العطل على الشاشة (إن وُجد)", items: codeItems, value: F.error_code, free: true, dir: "ltr", ph: codeItems.length ? `${codeItems.length} كود — ابحث` : "E1, H6, 4E…", onChange: (v) => { F.error_code = v; codeHint(); }, onInput: () => codeHint() })}
       </div><div id="wz-code-hit"></div>
       <div id="wz-fam">${d !== "coldroom" && F.series ? familyCard(famOf(d, ...F.series.split("|"))) : ""}</div>
@@ -494,7 +507,7 @@ function renderWizard() {
     <fieldset class="wz-sec"><legend><span class="n">4</span>ما فحصته وقِسته <small class="stat">(كلما زادت القياسات ارتفعت الثقة)</small></legend>
       ${cbHTML({ id: "checks", label: "الفحوصات التي قمت بها", items: CHECKS[d].map((x) => ({ v: x, l: x })), value: F.checks || [], multi: true, ph: "اختر ما فحصته…", onChange: (v) => { F.checks = v; } })}
       <div class="mgrid">
-        ${d !== "washer" ? cbHTML({ id: "ref", label: "الفريون", items: REFS.map((x) => ({ v: x, l: x })), value: F.obs.refrigerant || "", free: true, dir: "ltr" }) : cbHTML({ id: "wp", label: "ضغط الماء", items: ["جيد", "ضعيف", "مقطوع", "خزان على السطح", "مضخة / ضغط عالي"].map((x) => ({ v: x, l: x })), value: F.obs.water_pressure || "", free: true })}
+        ${d === "solar" ? cbHTML({ id: "bat", label: "نوع البطارية", items: ["LiFePO4 48 V (LV)", "LiFePO4 HV stack", "Lead-acid / Gel / AGM", "بدون بطارية (On-grid)"].map((x) => ({ v: x, l: x })), value: F.obs.battery_type || "", free: true, dir: "ltr" }) : d !== "washer" ? cbHTML({ id: "ref", label: "الفريون", items: REFS.map((x) => ({ v: x, l: x })), value: F.obs.refrigerant || "", free: true, dir: "ltr" }) : cbHTML({ id: "wp", label: "ضغط الماء", items: ["جيد", "ضعيف", "مقطوع", "خزان على السطح", "مضخة / ضغط عالي"].map((x) => ({ v: x, l: x })), value: F.obs.water_pressure || "", free: true })}
         ${obsFields.map(([k, l, ph]) => `<div class="field"><label for="ob-${k}">${l}</label><input id="ob-${k}" data-ob="${k}" value="${esc(F.obs[k] || "")}" dir="ltr" placeholder="${esc(ph)}" inputmode="decimal"></div>`).join("")}
       </div>
       <div class="field" style="margin-top:10px"><label for="wz-desc">وصف إضافي (اختياري)</label><textarea id="wz-desc" rows="2" placeholder="أي تفصيل لم تجده في القوائم">${esc(F.description)}</textarea></div>
@@ -519,7 +532,7 @@ function readWizard() {
   F.series = F.device === "coldroom" ? "" : (cbVal("series") || "");
   F.symptoms = new Set(cbVal("sym") || []); F.checks = cbVal("checks") || []; F.hyps = cbVal("hyps") || [];
   const o = F.obs; o.onset = cbVal("onset") || ""; o.age = cbVal("age") || "";
-  if (F.device === "washer") { o.water_pressure = cbVal("wp") || ""; o.program = cbVal("program") || ""; } else o.refrigerant = cbVal("ref") || "";
+  if (F.device === "washer") { o.water_pressure = cbVal("wp") || ""; o.program = cbVal("program") || ""; } else if (F.device === "solar") o.battery_type = cbVal("bat") || ""; else o.refrigerant = cbVal("ref") || "";
   if (F.device === "coldroom") { o.unit_type = cbVal("unit") || ""; o.controller = cbVal("ctrl") || ""; }
   $$("[data-ob]").forEach((i) => { o[i.dataset.ob] = i.value.trim(); });
 }
@@ -972,11 +985,11 @@ function fieldCard(x, k) {
 }
 function libField() {
   const body = $("#lib-body"); const q = normA(LIBF.q);
-  const dev = ["ac", "washer", "fridge", "coldroom"].includes(LIBF.dev) ? LIBF.dev : "";
+  const dev = ["ac", "washer", "fridge", "coldroom", "solar"].includes(LIBF.dev) ? LIBF.dev : "";
   const one = LIBF.fid ? (KB.field || []).filter((x) => x.id === LIBF.fid) : [];
   const cb = one.length ? "" : LIBF.cb || "";
   const list = one.length ? one : (KB.field || []).filter((x) => (!dev || x.d === dev) && (!cb || xlBrandHit(cb, x.b)) && (!q || normA([x.b, x.code, x.models, x.symptom_ar, x.root_cause_ar, x.misleading_ar, (x.parts || []).join(" ")].join(" ")).includes(q)));
-  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-fdev="" aria-pressed="${!dev}">الكل</button>${["fridge", "coldroom", "washer", "ac"].map((k) => `<button type="button" class="chip" data-fdev="${k}" aria-pressed="${dev === k}">${DEVICES[k].ar}</button>`).join("")}</div>
+  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-fdev="" aria-pressed="${!dev}">الكل</button>${["fridge", "coldroom", "washer", "ac", "solar"].map((k) => `<button type="button" class="chip" data-fdev="${k}" aria-pressed="${dev === k}">${DEVICES[k].ar}</button>`).join("")}</div>
    <div class="msg info" style="margin-bottom:10px">أعطال صعبة ومتكررة جمعناها من منتديات الصيانة: ما يبدّله المعلمون خطأً عادة، والسبب الفعلي، وكيف تتأكد قبل التبديل. هي خبرة ميدانية وليست بيانات المصنّع.</div>
    <input id="lib-q" class="lib-q" type="search" placeholder="ابحث: الشركة، الكود، العَرَض… مثال: Samsung، OE، جليد" value="${esc(LIBF.q)}">
    ${one.length ? `<div class="bar" style="margin:6px 0"><span class="pill">حالة محددة</span><button class="btn ghost sm" type="button" data-fall>عرض كل الحالات</button></div>` : `${cb ? `<div class="bar" style="margin:6px 0"><span class="pill">الشركة: ${esc(cb)}</span><button class="btn ghost sm" type="button" data-fcbclr>× كل الشركات</button></div>` : ""}<div class="stat" style="margin:6px 0">${list.length} حالة</div>`}
@@ -1004,10 +1017,10 @@ function similarField(inp, R) {
 }
 function libCodes() {
   const body = $("#lib-body"); const n = (s) => String(s || "").toUpperCase().replace(/[\s\-./_]/g, ""); const q = n(LIBF.q);
-  const dev = ["ac", "washer", "fridge", "coldroom"].includes(LIBF.dev) ? LIBF.dev : "";
+  const dev = ["ac", "washer", "fridge", "coldroom", "solar"].includes(LIBF.dev) ? LIBF.dev : "";
   const cb = LIBF.cb || "";
   const list = (KB.codes || []).filter((x) => (!dev || x.d === dev) && (!cb || xlBrandHit(cb, x.b)) && (!q || n(x.c).includes(q) || n(x.b).includes(q) || n(x.t).includes(q))).slice(0, 80);
-  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-cdev="" aria-pressed="${!dev}">الكل</button><button type="button" class="chip" data-cdev="fridge" aria-pressed="${dev === "fridge"}">برادات</button><button type="button" class="chip" data-cdev="ac" aria-pressed="${dev === "ac"}">مكيفات</button><button type="button" class="chip" data-cdev="washer" aria-pressed="${dev === "washer"}">غسالات</button><button type="button" class="chip" data-cdev="coldroom" aria-pressed="${dev === "coldroom"}">غرف تبريد</button></div>
+  body.innerHTML = `<div class="chips" style="margin-bottom:10px"><button type="button" class="chip" data-cdev="" aria-pressed="${!dev}">الكل</button><button type="button" class="chip" data-cdev="fridge" aria-pressed="${dev === "fridge"}">برادات</button><button type="button" class="chip" data-cdev="ac" aria-pressed="${dev === "ac"}">مكيفات</button><button type="button" class="chip" data-cdev="washer" aria-pressed="${dev === "washer"}">غسالات</button><button type="button" class="chip" data-cdev="coldroom" aria-pressed="${dev === "coldroom"}">غرف تبريد</button><button type="button" class="chip" data-cdev="solar" aria-pressed="${dev === "solar"}">طاقة شمسية</button></div>
    ${cb ? `<div class="bar" style="margin-bottom:8px"><span class="pill">الشركة: ${esc(cb)}</span><button class="btn ghost sm" type="button" data-cbclr>× كل الشركات</button></div>` : ""}
    <input id="lib-q" class="lib-q" type="search" placeholder="الكود أو الشركة… مثال: E1، H6، Gree" value="${esc(LIBF.q)}" dir="ltr">
    <div class="list">${list.map((x, k) => `<details class="codebox"><summary><b class="mono">${esc(x.c)}</b> <span class="stat">${esc(x.b)}${x.f ? " · " + esc(String(x.f).slice(0, 60)) : ""}</span><br>${esc(x.t)}</summary>
@@ -1021,12 +1034,12 @@ function libCodes() {
   $$("[data-diag-code]", body).forEach((b) => b.addEventListener("click", () => { const x = list[+b.dataset.diagCode]; CUR = null; F.device = x.d; F.brand = x.b; F.series = ""; F.error_code = String(x.c).split(/[\/,]/)[0].trim(); F.symptoms = new Set(["error_code"].filter((k) => SYM[x.d][k])); DMODE = "wizard"; setTab("diag"); }));
 }
 function libModels() {
-  const body = $("#lib-body"); const dev = ["fridge", "ac", "washer"].includes(LIBF.dev) ? LIBF.dev : "fridge"; LIBF.dev = dev;
+  const body = $("#lib-body"); const dev = ["fridge", "ac", "washer", "solar"].includes(LIBF.dev) ? LIBF.dev : "fridge"; LIBF.dev = dev;
   const q = normA(LIBF.mq || ""), b = LIBF.mb || "";
   const all = (KB.families || []).filter((f) => f.d === dev);
   const list = all.filter((f) => (!b || f.b === b) && (!q || normA([f.b, f.series, (f.prefixes || []).join(" "), f.type, f.refrigerant, f.compressor, f.motor].join(" ")).includes(q)));
   const brands = [...new Set(all.map((f) => f.b))].sort();
-  body.innerHTML = `<div class="chips" style="margin-bottom:10px">${["fridge", "ac", "washer"].map((k) => `<button type="button" class="chip" data-mdev="${k}" aria-pressed="${dev === k}">${DEVICES[k].ar}</button>`).join("")}</div>
+  body.innerHTML = `<div class="chips" style="margin-bottom:10px">${["fridge", "ac", "washer", "solar"].map((k) => `<button type="button" class="chip" data-mdev="${k}" aria-pressed="${dev === k}">${DEVICES[k].ar}</button>`).join("")}</div>
    <div class="mgrid">${cbHTML({ id: "lmb", label: "الشركة", items: [{ v: "", l: "كل الشركات" }, ...brands.map((x) => ({ v: x, l: x, s: `${all.filter((f) => f.b === x).length} سلسلة` }))], value: b, dir: "ltr", onChange: (v) => { LIBF.mb = v; libModels(); } })}
    <div class="field"><label for="lib-mq">بحث</label><input id="lib-mq" class="lib-q" type="search" placeholder="السلسلة أو أول رقم الموديل أو الفريون…" value="${esc(LIBF.mq || "")}" dir="ltr"></div></div>
    <div class="stat" style="margin:6px 0">${list.length} سلسلة · مصدر كل سلسلة ورابط الـ manual داخل البطاقة</div>
@@ -1062,7 +1075,7 @@ async function adminCases(note) {
      <div class="stat">توقّع المهندس: ${esc(c.top_cause || c.headline || "—")}</div>${c.actual_cause ? `<div class="stat">السبب الفعلي: <b>${esc(c.actual_cause)}</b>${(c.parts || []).length ? ` · قطع: ${esc(c.parts.join("، "))}` : ""}</div>` : ""}</div>
      <div class="bar"><button class="tog ${c.verified ? "on" : "off"}" type="button" data-ca="case_verify">${c.verified ? "مرجعية ✓" : "اجعلها مرجعية"}</button><button class="btn ghost sm" type="button" data-ca="case_delete">حذف</button></div></div>`).join("") || '<div class="stat">لا توجد حالات بعد.</div>'}</div>
    <h3 class="sec">الكتيبات (${j.manuals.length})</h3>
-   <form class="bar" id="mn-add" autocomplete="off"><select id="mn-dev" style="width:auto"><option value="fridge">براد</option><option value="coldroom">غرفة تبريد</option><option value="ac">مكيف</option><option value="washer">غسالة</option></select><input id="mn-brand" placeholder="الشركة" style="flex:1 1 90px"><input id="mn-model" placeholder="الموديل" dir="ltr" style="flex:1 1 90px"><input id="mn-url" placeholder="https://…" dir="ltr" style="flex:2 1 160px"><input id="mn-title" placeholder="العنوان" style="flex:2 1 120px"><button class="btn sm" type="submit">+ إضافة</button></form>
+   <form class="bar" id="mn-add" autocomplete="off"><select id="mn-dev" style="width:auto"><option value="fridge">براد</option><option value="coldroom">غرفة تبريد</option><option value="ac">مكيف</option><option value="washer">غسالة</option><option value="solar">طاقة شمسية</option></select><input id="mn-brand" placeholder="الشركة" style="flex:1 1 90px"><input id="mn-model" placeholder="الموديل" dir="ltr" style="flex:1 1 90px"><input id="mn-url" placeholder="https://…" dir="ltr" style="flex:2 1 160px"><input id="mn-title" placeholder="العنوان" style="flex:2 1 120px"><button class="btn sm" type="submit">+ إضافة</button></form>
    <div class="codes">${j.manuals.map((m) => `<div class="xrow" data-mid="${m.id}"><div><a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.title)}</a><div class="stat">${esc(DEVICES[m.device]?.ar || m.device)} · ${esc(m.brand)} ${esc(m.model)} · ${esc(m.kind)} · ${esc(m.added_by || "")}</div></div><div class="bar"><button class="tog ${m.verified ? "on" : "off"}" type="button" data-ma="manual_verify">${m.verified ? "موثّق" : "غير موثّق"}</button><button class="btn ghost sm" type="button" data-ma="manual_delete">حذف</button></div></div>`).join("")}</div></div>`);
   bindAdm();
   const act = async (a, args, t) => { try { const r = await I().rpc("svc_admin", { p_pass: AP, p_action: a, p_args: args }); adminCases(r.ok ? { t, c: "ok" } : { t: "تعذّر التنفيذ.", c: "bad" }); } catch (e) { adminCases({ t: "تعذّر الاتصال.", c: "bad" }); } };

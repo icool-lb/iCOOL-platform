@@ -5,7 +5,7 @@ const I = () => window.ICOOL, S = () => window.SVC;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const PASS = 70;
-const DOM_AR = { general: "عام", fridge: "برادات", coldroom: "غرف تبريد", ac: "مكيفات", washer: "غسالات" };
+const DOM_AR = { general: "عام", fridge: "برادات", coldroom: "غرف تبريد", ac: "مكيفات", washer: "غسالات", solar: "طاقة شمسية" };
 let ST = null; // {name, progress:[], certs:[]}
 let VIEW = { v: "home" };
 
@@ -36,16 +36,21 @@ const go = (v) => { VIEW = v; render(); };
 function ringPct(p) { const r = 22, c = 2 * Math.PI * r; return `<svg class="ac-ring" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="${r}" fill="none" stroke="var(--sunk)" stroke-width="6"/><circle cx="28" cy="28" r="${r}" fill="none" stroke="url(#acg)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${(c * p / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 28 28)"/><defs><linearGradient id="acg"><stop offset="0" stop-color="var(--blue)"/><stop offset="1" stop-color="var(--orange)"/></linearGradient></defs><text x="28" y="32" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">${p}%</text></svg>`; }
 function home() {
   const cs = courses(); const totL = cs.reduce((a, c) => a + c.lessons.length, 0), doneL = cs.reduce((a, c) => a + done(c), 0);
-  const pct = totL ? Math.round(doneL * 100 / totL) : 0; const nCert = cs.filter((c) => cert(c.id)).length; const big = cert("all");
-  host().innerHTML = `<section class="ac-hero"><div><h2>🎓 أكاديمية iCOOL</h2><p>دورات عملية بخطوات تفاعلية واختبارات. أنهِ دروس كل دورة بنجاح (${PASS}% أو أكثر) لتحصل على شهادة iCOOL للدورة، وأنهِ كل الدورات لتحصل على شهادة <b>فني iCOOL معتمد</b>.</p>
-      <div class="bar">${big ? `<button class="btn warn sm" type="button" data-cert="all">🏅 شهادتك الشاملة</button>` : nCert === cs.length ? `<button class="btn warn sm" type="button" data-claim="all">🏅 استلم شهادة فني iCOOL معتمد</button>` : `<span class="stat">الشهادات: ${nCert} / ${cs.length} دورات</span>`}</div></div>
-      <div class="ac-stat">${ringPct(pct)}<small>${doneL} / ${totL} درس</small></div></section>
-    <div class="ac-grid">${cs.map((c) => { const d = done(c), n = c.lessons.length, ce = cert(c.id); return `<button type="button" class="ac-card ${c.domain}" data-course="${esc(c.id)}">
+  const pct = totL ? Math.round(doneL * 100 / totL) : 0;
+  const hv = cs.filter((c) => c.domain !== "solar"), so = cs.filter((c) => c.domain === "solar");
+  const nCert = hv.filter((c) => cert(c.id)).length, nSol = so.filter((c) => cert(c.id)).length; const big = cert("all"), bigS = cert("solar-all");
+  const card = (c) => { const d = done(c), n = c.lessons.length, ce = cert(c.id); return `<button type="button" class="ac-card ${c.domain}" data-course="${esc(c.id)}">
       <span class="ac-ic">${S().icon(c.domain === "general" ? "general" : c.domain)}</span>
       <span class="ac-meta"><span class="pill">${esc(c.level || "")}</span><span class="pill">${esc(DOM_AR[c.domain] || "")}</span>${c.hours ? `<span class="pill">${c.hours} س</span>` : ""}</span>
       <b>${esc(c.title_ar)}</b><small>${esc(c.desc_ar || "")}</small>
       <span class="ac-bar"><i style="width:${n ? d * 100 / n : 0}%"></i></span>
-      <span class="stat">${ce ? "🏅 حاصل على الشهادة" : `${d} / ${n} درس`}</span></button>`; }).join("")}</div>`;
+      <span class="stat">${ce ? "🏅 حاصل على الشهادة" : `${d} / ${n} درس`}</span></button>`; };
+  host().innerHTML = `<section class="ac-hero"><div><h2>🎓 أكاديمية iCOOL</h2><p>دورات عملية بخطوات تفاعلية واختبارات. أنهِ دروس كل دورة بنجاح (${PASS}% أو أكثر) لتحصل على شهادة iCOOL للدورة، وأنهِ كل دورات التبريد والتكييف لتحصل على شهادة <b>فني iCOOL معتمد</b>${so.length ? `، وكل دورات الطاقة الشمسية لتحصل على شهادة <b>فني طاقة شمسية iCOOL معتمد</b>` : ""}.</p>
+      <div class="bar">${big ? `<button class="btn warn sm" type="button" data-cert="all">🏅 شهادتك الشاملة</button>` : hv.length && nCert === hv.length ? `<button class="btn warn sm" type="button" data-claim="all">🏅 استلم شهادة فني iCOOL معتمد</button>` : `<span class="stat">الشهادات: ${nCert} / ${hv.length} دورات</span>`}
+      ${so.length ? (bigS ? `<button class="btn warn sm" type="button" data-cert="solar-all">☀️ شهادة الطاقة الشمسية</button>` : nSol === so.length ? `<button class="btn warn sm" type="button" data-claim="solar-all">☀️ استلم شهادة فني طاقة شمسية معتمد</button>` : `<span class="stat">☀️ الطاقة الشمسية: ${nSol} / ${so.length} دورات</span>`) : ""}</div></div>
+      <div class="ac-stat">${ringPct(pct)}<small>${doneL} / ${totL} درس</small></div></section>
+    <div class="ac-grid">${hv.map(card).join("")}</div>
+    ${so.length ? `<h3 class="sec">☀️ الطاقة الشمسية</h3><div class="ac-grid">${so.map(card).join("")}</div>` : ""}`;
   $$("[data-course]").forEach((b) => b.addEventListener("click", () => go({ v: "course", c: b.dataset.course })));
   bindCertBtns();
 }
