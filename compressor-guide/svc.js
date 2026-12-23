@@ -238,9 +238,178 @@ function setTab(t) {
   $("#cmp-ctrl").hidden = t !== "cmp"; $("#tab-cmp").hidden = t !== "cmp";
   ["diag", "lib", "cases", "acad"].forEach((x) => { const n = $("#tab-" + x); if (n) n.hidden = x !== t; });
   if (t === "acad" && window.ACAD) window.ACAD.render();
-  if (t === "lib") renderLib(); if (t === "cases") renderCases(); if (t === "diag" && !CUR) renderWizard();
+  if (t === "lib") renderLib(); if (t === "cases") renderCases(); if (t === "diag" && !CUR) { if (DMODE === "wizard") renderWizard(); else renderFind(); }
   try { localStorage.setItem("icool_tab", t); } catch (e) {}
   window.scrollTo({ top: 0 });
+}
+
+/* ================= «شخّص»: one search over codes, field cases, platform cases, guides and models ================= */
+let DMODE = "find"; // "find" (search page) | "wizard" (AI engineer form)
+const FQ = { q: "", dev: "", P: null, plat: null, platKey: "" };
+const nrm = (s) => normA(String(s || "").replace(/[\u064B-\u0652\u0640]/g, ""));
+const DEV_W = { fridge: ["براد", "فريزر", "ثلاجه", "تلاجه", "fridge", "freezer", "refrigerator"], coldroom: ["غرفهتبريد", "غرفهتجميد", "برادغرفه", "كولدروم", "coldroom", "walkin"], ac: ["مكيف", "سبليت", "تكييف", "كونديشن", "split", "ac", "aircon"], washer: ["غساله", "washer", "washing"] };
+const BR_AR = { "الجي": "LG", "سامسونج": "Samsung", "سامسونغ": "Samsung", "بيكو": "Beko", "ميديا": "Midea", "ميدي": "Midea", "جري": "Gree", "غري": "Gree", "قري": "Gree", "بوش": "Bosch", "سيمنز": "Siemens", "ويرلبول": "Whirlpool", "اريستون": "Ariston", "اندسيت": "Indesit", "هايير": "Haier", "دايكن": "Daikin", "ميتسوبيشي": "Mitsubishi", "توشيبا": "Toshiba", "هيتاشي": "Hitachi", "شارب": "Sharp", "باناسونيك": "Panasonic", "فستل": "Vestel", "كاندي": "Candy", "هوفر": "Hoover", "الكترولوكس": "Electrolux", "تيسيال": "TCL", "كارير": "Carrier", "يورك": "York", "دانفوس": "Danfoss", "ديكسل": "Dixell", "اليويل": "Eliwell", "كوبلاند": "Copeland", "امبراكو": "Embraco", "تيكومسيه": "Tecumseh", "سيكوب": "Secop", "هايسنس": "Hisense", "جنرال": "General", "كارل": "Carel", "زانوسي": "Zanussi", "دايو": "Daewoo", "كونكورد": "Concord", "اوكس": "AUX", "تكنو": "Tekno" };
+// colloquial Lebanese/Arabic → symptom keys per device (matched on normalised text without spaces)
+const SYM_W = [
+  [{ fridge: "not_cooling", ac: "not_cooling", coldroom: "high_temp" }, ["مايبرد", "لايبرد", "ماعميبرد", "مشعميبرد", "مابيبرد", "مابرد", "مشمبرد", "ماعمبيبرد", "مابيبرّد", "سخن", "دافي", "حرارهمرتفعه"]],
+  [{ fridge: "weak_cooling", ac: "weak_cooling", coldroom: "high_temp" }, ["تبريدضعيف", "تبريدخفيف", "بيبردشوي", "ضعيفبالتبريد", "مابيبردمنيح", "مشعميبردمنيح"]],
+  [{ washer: "not_filling" }, ["ماعمتعبي", "ماتعبي", "لاتعبي", "لاتعبئ", "لاتسحبماء", "ماعمتسحبمي", "ماتسحبمي", "ماعمتفوتمي", "مابتعبي", "ماعمتاخدمي", "تعبيءبطيء", "بتعبيبطيء"]],
+  [{ washer: "not_draining" }, ["ماعمتصرف", "لاتصرف", "ماتصرف", "مابتصرف", "ماعمتفضي", "المييبقى", "الميبتبقى", "ماعمتطلعالمي", "تصريف"]],
+  [{ washer: "not_spinning" }, ["ماعمتعصر", "لاتعصر", "ماتعصر", "مابتعصر", "ماعمتنشف", "عصر"]],
+  [{ washer: "door_locked" }, ["البابمسكر", "البابمقفول", "البابماعميفتح", "البابلايفتح", "البابمابيفتح", "قفلالباب"]],
+  [{ washer: "leaking", fridge: "water_leak", coldroom: "water_leak", ac: "water_leak_indoor" }, ["تسريب", "عمتنقط", "بتنقط", "تنقيط", "عميسرب", "بيسرب", "ميعالارض", "نقطمي", "عمينقط", "بينقط", "تسرب"]],
+  [{ washer: "noisy_spin", fridge: "noise", ac: "noise", coldroom: "noise" }, ["صوت", "طقطقه", "ضجه", "عميزعق", "عميطقطق", "ضجيج"]],
+  [{ fridge: "ice_buildup", ac: "ice_on_coil", coldroom: "ice_evaporator" }, ["ثلج", "جليد", "تلج", "صقيع", "متلج", "مثلج"]],
+  [{ fridge: "compressor_not_starting", ac: "compressor_not_starting", coldroom: "compressor_not_starting" }, ["الكباسمايشتغل", "الكباسمابيشتغل", "الكمبروسيرمابيشتغل", "الكمبروسيرلايشتغل", "ماعميقلع", "مابيقلع", "الكباسمابيدور", "الموتورمابيشتغل", "الكباسلايعمل"]],
+  [{ fridge: "trips_breaker", ac: "trips_breaker", coldroom: "trips_breaker", washer: "trips_breaker" }, ["يفصلالقاطع", "بيفصلالقاطع", "عميقطعالديجنتير", "ديجنتير", "يفصلالفيوز", "يضربالقاطع", "عميوقعالقاطع", "بيوقعالقاطع", "بيقطعالكهربا", "بيقطعالاشتراك"]],
+  [{ fridge: "short_cycling", coldroom: "short_cycling" }, ["يشتغلويفصل", "بيشتغلوبيطفي", "يقطعويرجع", "بيشتغلوبيفصل", "بيقلعوبيفصل"]],
+  [{ fridge: "runs_nonstop", coldroom: "runs_nonstop" }, ["مابيفصل", "مايفصل", "ماعميفصل", "شغالعلطول", "لايتوقف", "مابيطفي"]],
+  [{ washer: "not_heating", ac: "not_heating" }, ["ماعمتسخن", "لاتسخن", "ماتسخن", "مابتسخن", "مابيدفي", "لايدفي", "ماعميدفي", "مابيشوب"]],
+  [{ washer: "not_starting" }, ["ماعمتشتغل", "لاتشتغل", "ماتشتغل", "مابتشتغل", "مطفيه", "ماعمتضوي", "ميته"]],
+  [{ ac: "outdoor_not_running" }, ["الخارجيمايشتغل", "البرانيمابيشتغل", "الخارجيمابيشتغل", "البرانيمايشتغل", "الوحدهالخارجيهلا"]],
+  [{ fridge: "after_power_cut" }, ["بعدانقطاع", "بعدماقطعت", "مولد", "اشتراك", "رجعتالكهربا", "بعدالكهربا"]],
+  [{ fridge: "freezer_ok_fridge_warm" }, ["الفريزربيبردوالبرادلا", "الفريزرمنيحوالبراد", "الفريزرعميبردوالبراد"]],
+  [{ fridge: "freezer_warm" }, ["الفريزرمابيجمد", "الفريزرمايجمد", "الفريزرلايجمد", "الفريزرماعميجمد"]],
+];
+let FBR = null;
+function brandList() {
+  if (FBR && FBR.kb === KB) return FBR.list;
+  const s = new Map(); const add = (b) => String(b || "").split(/\s*[\/,(]\s*/).forEach((p) => { p = p.trim(); if (p.length >= 2 && !/generic|others|^per$/i.test(p)) s.set(p.toLowerCase(), s.get(p.toLowerCase()) || p); });
+  (KB.brands || []).forEach((x) => add(x.b)); (KB.families || []).forEach((x) => add(x.b)); (KB.codes || []).forEach((x) => add(x.b)); (KB.field || []).forEach((x) => add(x.b));
+  FBR = { kb: KB, list: s }; return s;
+}
+const codeToks = (s) => new Set(String(s || "").toUpperCase().split(/[\/,;()|،\s]+/).map((p) => p.replace(/[^A-Z0-9]/g, "")).filter((p) => p && p.length <= 6));
+function parseQ(q, devHint) {
+  const P = { q: q.trim(), device: devHint || "", brand: "", model: "", fam: null, code: "", symptoms: [], codeHits: [] };
+  const n = nrm(q), lat = q.split(/[\s,،;:]+/).map((t) => t.trim()).filter(Boolean);
+  if (!P.device) for (const [d, ws] of Object.entries(DEV_W)) if (ws.some((w) => /^[a-z]+$/.test(w) ? lat.some((t) => t.toLowerCase() === w) : n.includes(w))) { P.device = d; break; }
+  const BL = brandList(), used = new Set();
+  for (const t of lat) { const b = BL.get(t.toLowerCase()); if (b) { P.brand = b; used.add(t); break; } }
+  if (!P.brand) { const two = lat.map((t, i) => (t + " " + (lat[i + 1] || "")).toLowerCase()); const h = two.findIndex((t) => BL.has(t)); if (h >= 0) { P.brand = BL.get(two[h]); used.add(lat[h]); used.add(lat[h + 1]); } }
+  if (!P.brand) for (const [a, b] of Object.entries(BR_AR)) if (n.includes(a)) { P.brand = BL.get(b.toLowerCase()) || b; break; }
+  const devs = P.device ? [P.device] : ["fridge", "ac", "washer", "coldroom"];
+  for (const t of lat) { if (used.has(t) || !/[a-z]/i.test(t) || !/\d/.test(t) || t.replace(/[^a-z0-9]/gi, "").length < 5) continue;
+    for (const d of devs) { const f = famMatch(d, P.brand, t); if (f) { P.fam = f; P.model = t.toUpperCase(); P.device = P.device || d; P.brand = P.brand || f.b; break; } }
+    if (P.model) { used.add(t); break; }
+    if (t.replace(/[^a-z0-9]/gi, "").length >= 7) { P.model = t.toUpperCase(); used.add(t); break; } }
+  const devW = new Set(Object.values(DEV_W).flat());
+  for (const t of lat) { const k = t.toUpperCase().replace(/[^A-Z0-9]/g, ""); if (!k || k.length > 6 || used.has(t) || devW.has(t.toLowerCase()) || !/^[A-Z0-9]+$/.test(t.toUpperCase().replace(/[\s\-./]/g, ""))) continue;
+    const hits = (KB.codes || []).filter((x) => (!P.device || x.d === P.device) && codeToks(x.c).has(k));
+    if (hits.length) { P.code = k; const bl = (P.brand || "").toLowerCase();
+      P.codeHits = hits.map((x) => ({ x, s: (bl && xlBrandHit(P.brand, x.b) ? 2 : 0) + (x.conf === "official-manual" ? 0.5 : 0) })).sort((a, b) => b.s - a.s).map((o) => o.x);
+      if (P.brand) { const bh = P.codeHits.filter((x) => xlBrandHit(P.brand, x.b)); if (bh.length) P.codeHits = bh; }
+      if (!P.device) { const ds = new Set(P.codeHits.map((x) => x.d)); if (ds.size === 1) P.device = P.codeHits[0].d; else { const seen = new Set(); P.codeHits = P.codeHits.filter((x) => !seen.has(x.d) && seen.add(x.d)); P.multiDev = [...ds]; } }
+      P.codeHits = P.codeHits.slice(0, 4); break; }
+    if (/\d/.test(k) && k.length <= 5 && !P.code) P.code = k; }
+  if (P.device) { const ks = new Set(); SYM_W.forEach(([m, ws]) => { const k = m[P.device]; if (k && SYM[P.device][k] && ws.some((w) => n.includes(nrm(w)))) ks.add(k); }); if (P.code && SYM[P.device].error_code) ks.add("error_code"); P.symptoms = [...ks]; }
+  return P;
+}
+function findField(P) {
+  const W = new Map(xlWords(`${P.q} ${P.symptoms.map((k) => SYM[P.device] ? SYM[P.device][k] : "").join(" ")} ${P.codeHits.map((x) => x.t).join(" ")}`).map((t) => [t, 1]));
+  return (KB.field || []).filter((x) => !P.device || x.d === P.device).map((x) => {
+    let s = 0;
+    if (P.code && codeToks(x.code).has(P.code)) s += 6;
+    if (P.brand) { if (xlBrandHit(P.brand, x.b)) s += 3; else if (/generic/i.test(x.b)) s += 0.5; else s -= 1; }
+    const fw = new Set(xlWords(`${x.symptom_ar} ${x.misleading_ar} ${(x.parts || []).join(" ")}`)); let w = 0; for (const t of W.keys()) if (fw.has(t)) w++;
+    s += Math.min(w, 6) * 0.8;
+    return { x, s };
+  }).filter((o) => o.s >= 3).sort((a, b) => b.s - a.s).slice(0, 5);
+}
+const clip = (s, n) => { s = String(s || ""); return s.length > n ? s.slice(0, n).replace(/\s\S*$/, "") + "…" : s; };
+function recent(add) {
+  let r = []; try { r = JSON.parse(localStorage.getItem("icool_recent") || "[]"); } catch (e) {}
+  if (add) { r = [add, ...r.filter((x) => x.q !== add.q)].slice(0, 5); try { localStorage.setItem("icool_recent", JSON.stringify(r)); } catch (e) {} }
+  return r;
+}
+function renderFind() {
+  const el = $("#tab-diag"); if (!KB) { el.innerHTML = '<div class="busy">جارِ التحميل…</div>'; loadKB().then(renderFind); return; }
+  const P = FQ.P;
+  el.innerHTML = `<section class="fd-hero"><h2>شو العطل؟</h2>
+    <form id="fd-form" class="fd-form" role="search" autocomplete="off"><label for="fd-q" class="fd-lbl">اكتب أي شيء تعرفه: كود، موديل، أو العَرَض بكلامك</label>
+      <div class="fd-row"><input id="fd-q" type="search" enterkeyhint="search" value="${esc(FQ.q)}" placeholder="مثال: LG غسالة IE ما عم تعبّي"><button type="button" class="fd-cam" id="fd-plate" aria-label="صوّر البلاكة"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button></div>
+      <button class="fd-go" type="submit">ابحث</button></form>
+    <div class="chips fd-devs" role="group" aria-label="الجهاز">${[...Object.entries(DEVICES).map(([k, v]) => [k, v.ar]), ["", "لا أعرف"]].map(([k, t]) => `<button type="button" class="chip" data-fdev2="${k}" aria-pressed="${FQ.dev === k}">${esc(t)}</button>`).join("")}</div>
+    <input type="file" id="fd-file" accept="image/*" hidden></section>
+  <div id="fd-out">${P ? findHTML(P) : findIdle()}</div>`;
+  const qi = $("#fd-q");
+  $("#fd-form").addEventListener("submit", (e) => { e.preventDefault(); runFind(qi.value); qi.blur(); });
+  $$("[data-fdev2]", el).forEach((b) => b.addEventListener("click", () => { FQ.dev = b.dataset.fdev2; $$("[data-fdev2]", el).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); if (qi.value.trim()) runFind(qi.value); }));
+  $("#fd-plate").addEventListener("click", () => $("#fd-file").click());
+  $("#fd-file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) findPlate(f); });
+  bindFind();
+}
+function findIdle() {
+  const r = recent();
+  return `<div class="fd-sec"><div class="fd-h">أمثلة لما يمكن كتابته</div><div class="fd-ex">${[["E1", "كود فقط"], ["F4V5VYP0W", "موديل من البلاكة"], ["البراد ما عم يبرّد", "العَرَض بكلامك"], ["Gree H6 بعد المولد", "كود + ظرف العطل"]].map(([q, s]) => `<button type="button" class="fd-exb" data-fq="${esc(q)}"><b dir="auto">${esc(q)}</b><small>${esc(s)}</small></button>`).join("")}</div></div>
+    ${r.length ? `<div class="fd-sec"><div class="fd-h">آخر ما بحثت عنه</div><div class="fd-recent">${r.map((x) => `<button type="button" data-fq="${esc(x.q)}" data-fqd="${esc(x.dev || "")}"><span dir="auto">${esc(x.q)}</span><span class="stat">${esc(x.dev && DEVICES[x.dev] ? DEVICES[x.dev].ar : "")}</span></button>`).join("")}</div></div>` : ""}
+    <div class="fd-sec"><button class="btn ghost sm" type="button" data-fwiz>أو افتح نموذج التشخيص الكامل مع المهندس</button></div>`;
+}
+function runFind(q) {
+  q = String(q || "").trim(); FQ.q = q;
+  if (!q) { FQ.P = null; $("#fd-out").innerHTML = findIdle(); bindFind(); return; }
+  const P = parseQ(q, FQ.dev); FQ.P = P; recent({ q, dev: FQ.dev });
+  $("#fd-out").innerHTML = findHTML(P); bindFind(); findPlatform(P);
+  const o = $("#fd-out"); o && o.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function findHTML(P) {
+  const devAr = P.device && DEVICES[P.device] ? DEVICES[P.device].ar : "";
+  const chips = [devAr, P.brand, P.model, P.code, ...P.symptoms.filter((k) => k !== "error_code").map((k) => SYM[P.device][k])].filter(Boolean);
+  const FF = findField(P), top = FF[0];
+  const strong = P.device && top && top.s >= 5 ? top.x : null;
+  const text = `${P.q} ${P.symptoms.map((k) => SYM[P.device][k]).join(" ")} ${P.codeHits.map((x) => `${x.t} ${x.m || ""}`).join(" ")} ${strong ? strong.symptom_ar : ""}`;
+  const g = P.device ? relGuides(P.device, text, 1, 6)[0] : null;
+  const steps = g ? (g.steps || []).slice(0, 3).map(stepView) : [];
+  const ls = g ? relLessons([g.id], 2) : [];
+  const nothing = !P.codeHits.length && !FF.length && !g && !P.fam;
+  return `<div class="fd-understood"><span class="stat">فهمت:</span>${chips.length ? chips.map((c) => `<span class="pill" dir="auto">${esc(c)}</span>`).join("") : '<span class="stat">لا شيء محدد بعد</span>'}</div>
+  ${!P.device ? `<div class="msg info">${P.multiDev ? `الكود <b class="mono" dir="ltr">${esc(P.code)}</b> موجود في أكثر من نوع جهاز. ` : ""}اختر نوع الجهاز من الأعلى لنتائج أدق.</div>` : ""}
+  ${P.codeHits.length ? `<section class="fd-card fd-code" aria-label="معنى الكود">${P.codeHits.map((x, i) => `<div class="fd-code1${i ? " more" : ""}"><span class="fd-ck mono" dir="ltr">${esc(x.c)}</span><div><b>${esc(x.t)}</b><div class="stat">${!P.device && DEVICES[x.d] ? esc(DEVICES[x.d].ar) + " · " : ""}${esc(x.b)}${x.f ? " · " + esc(clip(x.f, 60)) : ""}</div>${x.m ? `<p>${esc(x.m)}</p>` : ""}${(x.causes || []).length ? `<div class="stat">أسباب شائعة: ${esc(x.causes.slice(0, 4).join(" · "))}</div>` : ""}</div></div>`).join("")}<div class="stat">الكود يصف ما رآه الجهاز، ولا يحدد وحده أن القطعة تالفة.</div></section>`
+    : P.code ? `<div class="msg info">الكود <b class="mono" dir="ltr">${esc(P.code)}</b> غير موجود في أرشيف الأكواد${P.brand ? ` لـ ${esc(P.brand)}` : ""}. المهندس يبحث عنه في الـ manual إن تابعت خطوة بخطوة.</div>` : ""}
+  ${strong ? `<section class="fd-card fd-warn" aria-label="انتبه قبل تبديل أي قطعة"><div class="fd-wh"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17.5v.5"/></svg>انتبه قبل تبديل أي قطعة</div>
+    <div><b class="bad">يُبدَّل خطأً:</b> ${esc(clip(strong.misleading_ar, 220))}</div><div><b class="ok">السبب الفعلي غالباً:</b> ${esc(clip(strong.root_cause_ar, 260))}</div><div class="stat">من الحالات الميدانية${FF.length > 1 ? ` · ${FF.length} حالات مشابهة تحت` : ""}</div></section>` : ""}
+  ${FF.length ? `<h3 class="sec">حالات ميدانية مشابهة</h3><div class="list">${FF.map((o) => fieldCard(o.x)).join("")}</div>` : ""}
+  <div id="fd-plat"></div>
+  ${g ? `<section class="fd-card" aria-label="ابدأ بهذه الفحوصات"><h3 class="sec" style="margin-top:0">ابدأ بهذه الفحوصات</h3><ol class="fd-steps">${steps.map((s) => `<li><b>${esc(s.title)}</b><span>${esc(clip(s.action, 160))}</span>${s.expected ? `<small class="stat">السليم: ${esc(clip(s.expected, 120))}</small>` : ""}</li>`).join("")}</ol>
+    <div class="stat">من دليل «${esc(g.title_ar)}» · ${(g.steps || []).length} خطوات</div>
+    <div class="bar" style="margin-top:8px"><button class="btn ghost sm" type="button" data-guide="${esc(g.id)}">افتح الدليل كاملاً</button>${ls.map((l) => `<button class="btn ghost sm" type="button" data-xlesson="${esc(l.c)}|${esc(l.l)}">🎓 ${esc(l.t)}</button>`).join("")}</div></section>` : ""}
+  ${P.fam ? `<h3 class="sec">الموديل</h3>${familyCard(P.fam)}` : P.model ? `<div class="msg info">الموديل <b class="mono" dir="ltr">${esc(P.model)}</b> غير موجود في الكتالوج بعد.</div>` : `<button type="button" class="fd-addm" data-fplate><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span><b>أضف الموديل لنتائج أدق</b><br>صوّر البلاكة أو اكتب الموديل لترى المواصفات والقطع والكتيّب.</span></button>`}
+  ${nothing ? `<div class="msg info">لم أجد شيئاً مطابقاً في المكتبة. جرّب كتابة الكود أو العَرَض بطريقة أخرى، أو تابع مع المهندس خطوة بخطوة.</div>` : ""}
+  <div class="fd-cta"><button class="btn warn" type="button" data-fwiz>ما انحلّت؟ شخّص معي خطوة بخطوة</button><div class="stat">المهندس يبدأ بكل ما كتبته هنا، فلا تعيد إدخال شيء</div></div>`;
+}
+async function findPlatform(P) {
+  const box = $("#fd-plat"); if (!box || !P.device) return;
+  const key = JSON.stringify([P.device, P.brand, P.model, P.code, P.symptoms]);
+  if (FQ.platKey !== key) { FQ.platKey = key; FQ.plat = null;
+    try { const j = await I().rpc("svc_find", { p_code: I().CODE, p_device: I().DEV, p_q: { device: P.device, brand: P.brand, model: P.model, error_code: P.code, symptoms: P.symptoms } }); FQ.plat = j && j.ok ? j.cases || [] : []; } catch (e) { FQ.plat = []; } }
+  const b2 = $("#fd-plat"); if (!b2 || FQ.P !== P) return;
+  const cs = FQ.plat || [];
+  b2.innerHTML = cs.length ? `<h3 class="sec">حالات محلولة في المنصة</h3><div class="list">${cs.slice(0, 4).map((c) => `<div class="fd-card fd-plat1"><div class="bar"><span class="spill ok">موثّقة من الإدارة</span><span class="stat" dir="auto">${esc([c.brand, c.model, c.error_code].filter(Boolean).join(" · "))}</span></div><div><b>السبب الفعلي:</b> ${esc(c.actual_cause)}</div>${c.fix ? `<div><b>الحل:</b> ${esc(c.fix)}</div>` : ""}${(c.parts || []).length ? `<div class="stat">القطع: ${esc(c.parts.join("، "))}</div>` : ""}</div>`).join("")}</div>` : "";
+}
+function toWizard() {
+  const P = FQ.P; CUR = null;
+  if (P) { F.device = P.device || ""; F.brand = P.brand || ""; F.model = P.model || ""; F.series = P.fam ? famKey(P.fam) : ""; F.error_code = P.code || ""; F.symptoms = new Set(P.symptoms); F.description = P.q; F.obs = {}; F.checks = []; F.hyps = []; F.hypotheses = ""; }
+  DMODE = "wizard"; renderWizard(); window.scrollTo({ top: 0 });
+  if (P) flash("أخذنا ما كتبته في البحث. أكمل ما تعرفه من قياسات ثم اضغط «ابدأ التشخيص».", "ok");
+}
+function bindFind() {
+  const el = $("#tab-diag");
+  $$("[data-fq]", el).forEach((b) => b.addEventListener("click", () => { const qi = $("#fd-q"); qi.value = b.dataset.fq; if (b.dataset.fqd != null) { FQ.dev = b.dataset.fqd; $$("[data-fdev2]", el).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.fdev2 === FQ.dev))); } runFind(b.dataset.fq); }));
+  $$("[data-fwiz]", el).forEach((b) => b.addEventListener("click", toWizard));
+  $$("[data-fplate]", el).forEach((b) => b.addEventListener("click", () => $("#fd-file").click()));
+  $$("#fd-out [data-guide]", el).forEach((b) => b.addEventListener("click", () => openGuide(b.dataset.guide)));
+}
+async function findPlate(file) {
+  const b = $("#fd-plate"); b.disabled = true; b.classList.add("busy");
+  try {
+    const img = await I().shrink(file);
+    const j = await I().api("api/plate", { code: I().CODE, device: I().DEV, image: img, kind: "appliance" });
+    if (!j.ok) { $("#fd-out").insertAdjacentHTML("afterbegin", `<div class="msg bad">${esc(errTxt(j))}</div>`); return; }
+    const p = j.plate || {};
+    if (p.device && DEVICES[p.device]) FQ.dev = p.device;
+    const q = [p.brand, p.model, FQ.q.replace(/\b[A-Z0-9][A-Z0-9\-./]{4,}\b/gi, "").trim()].filter(Boolean).join(" ");
+    renderFind(); $("#fd-q").value = q; runFind(q);
+  } catch (e) { $("#fd-out").insertAdjacentHTML("afterbegin", '<div class="msg bad">تعذّر قراءة الصورة.</div>'); }
+  finally { const b2 = $("#fd-plate"); if (b2) { b2.disabled = false; b2.classList.remove("busy"); } }
 }
 
 /* ================= DIAGNOSIS WIZARD ================= */
@@ -306,7 +475,7 @@ function renderWizard() {
   }
   const symItems = d ? Object.entries(SYM[d]).map(([k, v]) => ({ v: k, l: v })) : [];
   const obsFields = d ? OBS[d].filter(([k]) => !["refrigerant", "water_pressure", "program", "age_years"].includes(k)) : [];
-  el.innerHTML = `
+  el.innerHTML = `<button class="btn ghost sm" type="button" id="wz-back-find">→ رجوع إلى البحث</button>
   <section class="svc-hero"><div><h2>تشخيص عطل بخبرة مهندس</h2><p>اختر من القوائم أو ابحث فيها. مهندس الصيانة يطابق حالتك مع الـ manual ومواصفات الموديل وإجراءات iCOOL وأرشيف الحالات المحلولة والإنترنت، ثم يعطيك خطوات تفاعلية بدرجة ثقة.</p></div>${pipelineHTML({ tech: "on" })}</section>
   <form id="wz" class="wz" autocomplete="off">
     <fieldset class="wz-sec"><legend><span class="n">1</span>نوع الجهاز</legend>
@@ -372,6 +541,7 @@ function modelHint() {
 }
 function bindWizard() {
   cbBind($("#tab-diag"));
+  const bf = $("#wz-back-find"); if (bf) bf.addEventListener("click", () => { readWizard(); DMODE = "find"; renderFind(); window.scrollTo({ top: 0 }); });
   $$("[data-dev]").forEach((b) => b.addEventListener("click", () => { readWizard(); if (F.device !== b.dataset.dev) { F.symptoms.clear(); F.obs = {}; F.checks = []; F.hyps = []; F.series = ""; F.brand = ""; F.error_code = ""; } F.device = b.dataset.dev; renderWizard(); $("#wz .wz-sec:nth-of-type(2)") && $("#wz .wz-sec:nth-of-type(2)").scrollIntoView({ behavior: "smooth", block: "start" }); }));
   $$("[data-qsym]").forEach((b) => b.addEventListener("click", () => { readWizard(); F.symptoms.add(b.dataset.qsym); renderWizard(); }));
   codeHint();
@@ -495,7 +665,7 @@ function renderResult() {
     <div class="bar" style="margin-top:16px"><button class="btn ghost" type="button" id="new-case">+ حالة جديدة</button></div>
   </section>`;
   renderStepper(); renderFeedback();
-  $("#new-case").addEventListener("click", () => { CUR = null; F.device = ""; F.brand = F.series = F.model = F.error_code = F.description = F.hypotheses = ""; F.symptoms.clear(); F.obs = {}; F.checks = []; F.hyps = []; renderWizard(); window.scrollTo({ top: 0 }); });
+  $("#new-case").addEventListener("click", () => { CUR = null; F.device = ""; F.brand = F.series = F.model = F.error_code = F.description = F.hypotheses = ""; F.symptoms.clear(); F.obs = {}; F.checks = []; F.hyps = []; DMODE = "find"; FQ.q = ""; FQ.P = null; renderFind(); window.scrollTo({ top: 0 }); });
   $$("[data-guide]", el).forEach((b) => b.addEventListener("click", () => openGuide(b.dataset.guide)));
 }
 function checklist(k, items) {
@@ -702,7 +872,7 @@ function libField() {
   const fcb = $("[data-fcbclr]", body); if (fcb) fcb.addEventListener("click", () => { LIBF.cb = ""; libField(); });
   if (one.length) { const d0 = $("details.fcase", body); if (d0) d0.open = true; }
   const qi = $("#lib-q"); qi.addEventListener("input", () => { LIBF.q = qi.value; LIBF.fid = ""; const pos = qi.selectionStart; libField(); const nn = $("#lib-q"); nn.focus(); nn.setSelectionRange(pos, pos); });
-  $$("[data-diag-field]", body).forEach((b) => b.addEventListener("click", () => { const x = list[+b.dataset.diagField]; CUR = null; F.device = x.d; F.brand = x.b === "Generic" ? "" : x.b; F.series = ""; F.error_code = String(x.code || "").split(/[\/,(]/)[0].trim(); F.symptoms = new Set(); F.description = x.symptom_ar; setTab("diag"); }));
+  $$("[data-diag-field]", body).forEach((b) => b.addEventListener("click", () => { const x = list[+b.dataset.diagField]; CUR = null; F.device = x.d; F.brand = x.b === "Generic" ? "" : x.b; F.series = ""; F.error_code = String(x.code || "").split(/[\/,(]/)[0].trim(); F.symptoms = new Set(); F.description = x.symptom_ar; DMODE = "wizard"; setTab("diag"); }));
 }
 // field cases similar to the current case (device + code / brand / words)
 function similarField(inp, R) {
@@ -734,7 +904,7 @@ function libCodes() {
   const cbc = $("[data-cbclr]", body); if (cbc) cbc.addEventListener("click", () => { LIBF.cb = ""; libCodes(); });
   if (q && list.length === 1) { const d0 = $("details.codebox", body); if (d0) d0.open = true; }
   const qi = $("#lib-q"); qi.addEventListener("input", () => { LIBF.q = qi.value; const pos = qi.selectionStart; libCodes(); const nn = $("#lib-q"); nn.focus(); nn.setSelectionRange(pos, pos); });
-  $$("[data-diag-code]", body).forEach((b) => b.addEventListener("click", () => { const x = list[+b.dataset.diagCode]; CUR = null; F.device = x.d; F.brand = x.b; F.series = ""; F.error_code = String(x.c).split(/[\/,]/)[0].trim(); F.symptoms = new Set(["error_code"].filter((k) => SYM[x.d][k])); setTab("diag"); }));
+  $$("[data-diag-code]", body).forEach((b) => b.addEventListener("click", () => { const x = list[+b.dataset.diagCode]; CUR = null; F.device = x.d; F.brand = x.b; F.series = ""; F.error_code = String(x.c).split(/[\/,]/)[0].trim(); F.symptoms = new Set(["error_code"].filter((k) => SYM[x.d][k])); DMODE = "wizard"; setTab("diag"); }));
 }
 function libModels() {
   const body = $("#lib-body"); const dev = ["fridge", "ac", "washer"].includes(LIBF.dev) ? LIBF.dev : "fridge"; LIBF.dev = dev;
@@ -750,7 +920,7 @@ function libModels() {
   cbBind(body);
   $$("[data-mdev]", body).forEach((x) => x.addEventListener("click", () => { LIBF.dev = x.dataset.mdev; LIBF.mb = ""; libModels(); }));
   const qi = $("#lib-mq"); qi.addEventListener("input", () => { LIBF.mq = qi.value; const pos = qi.selectionStart; libModels(); const nn = $("#lib-mq"); nn.focus(); nn.setSelectionRange(pos, pos); });
-  $$("[data-diag-fam]", body).forEach((x) => x.addEventListener("click", () => { const f = list[+x.dataset.diagFam]; CUR = null; F.device = f.d; F.brand = f.b; F.series = famKey(f); F.error_code = ""; F.symptoms = new Set(); F.obs = f.refrigerant ? { refrigerant: f.refrigerant } : {}; setTab("diag"); }));
+  $$("[data-diag-fam]", body).forEach((x) => x.addEventListener("click", () => { const f = list[+x.dataset.diagFam]; CUR = null; F.device = f.d; F.brand = f.b; F.series = famKey(f); F.error_code = ""; F.symptoms = new Set(); F.obs = f.refrigerant ? { refrigerant: f.refrigerant } : {}; DMODE = "wizard"; setTab("diag"); }));
 }
 async function libManuals() {
   const body = $("#lib-body");
