@@ -186,29 +186,33 @@ function certSeal(score) {
     <circle cx="100" cy="100" r="96" fill="#0066A7"/><circle cx="100" cy="100" r="88" fill="none" stroke="#c9a24a" stroke-width="2"/>
     <circle cx="100" cy="100" r="58" fill="#fff"/><circle cx="100" cy="100" r="52" fill="none" stroke="#F1471E" stroke-width="3"/>
     <text direction="ltr" font-family="Cairo,sans-serif" font-size="14" font-weight="700" fill="#fff"><textPath href="#cs-r" textLength="448" lengthAdjust="spacing">${ring}</textPath></text>
-    ${score != null ? `<text x="100" y="104" text-anchor="middle" font-family="Cairo,sans-serif" font-size="34" font-weight="800" fill="#0066A7">${score}%</text><text x="100" y="128" text-anchor="middle" font-family="Cairo,sans-serif" font-size="15" font-weight="700" fill="#F1471E">المعدل</text>`
+    ${score != null ? `<text x="100" y="104" text-anchor="middle" font-family="Cairo,sans-serif" font-size="34" font-weight="800" fill="#0066A7">${score}%</text><text x="100" y="128" text-anchor="middle" font-family="Cairo,sans-serif" font-size="15" font-weight="700" fill="#F1471E">${certGrade(score)}</text>`
       : `<text x="100" y="112" text-anchor="middle" font-family="Cairo,sans-serif" font-size="26" font-weight="800" fill="#0066A7">معتمد</text>`}</svg>`;
 }
+/* grade from the average score (pass mark is PASS) */
+function certGrade(score) { return score >= 90 ? "امتياز" : score >= 80 ? "جيد جداً" : "جيد"; }
 function certHTML(ce) {
   const url = `${location.origin}${location.pathname}?cert=${encodeURIComponent(ce.serial)}`;
   const dt = new Date(ce.issued_at).toLocaleDateString("ar-LB-u-nu-latn", { day: "numeric", month: "long", year: "numeric" });
   const lg = logoSrc();
-  return `<div class="cert" id="cert-card"><div class="cert-in">
+  const big = ce.course === "all" || /^فني iCOOL معتمد/.test(ce.title || "");
+  return `<div class="cert${big ? " cert-big" : ""}" id="cert-card"><div class="cert-in">
     <span class="cert-c c-tl"></span><span class="cert-c c-tr"></span><span class="cert-c c-bl"></span><span class="cert-c c-br"></span>
     ${lg ? `<img class="cert-wm" src="${lg}" alt=""><img class="cert-logo" src="${lg}" alt="iCOOL">` : ""}
     <div class="cert-acad">أكاديمية iCOOL للتدريب الفني</div>
-    <div class="cert-k">شهادة إتمام</div><div class="cert-en">CERTIFICATE OF COMPLETION</div>
+    <div class="cert-k">${big ? "شهادة اعتماد فني" : "شهادة إتمام"}</div><div class="cert-en">${big ? "TECHNICIAN CERTIFICATION" : "CERTIFICATE OF COMPLETION"}</div>
     <div class="cert-orn"><i></i></div>
     <div class="cert-l">تشهد أكاديمية iCOOL بأنّ الفني</div>
-    <div class="cert-name">${esc(ce.name)}</div>
-    <div class="cert-l2">قد أتمّ بنجاح جميع دروس واختبارات</div>
-    <div class="cert-title">${esc(ce.title)}</div>
+    <div class="cert-name${(ce.name || "").length > 26 ? " xlong" : (ce.name || "").length > 20 ? " long" : ""}">${esc(ce.name)}</div>
+    <div class="cert-l2">${big ? "اجتاز بنجاح جميع دورات البرنامج الشامل، ويُمنح لقب" : "قد أتمّ بنجاح جميع دروس واختبارات"}</div>
+    <div class="cert-title${!big && (ce.title || "").length > 30 ? " long" : ""}">${esc(big ? "فني iCOOL معتمد" : ce.title)}</div>
+    ${ce.score != null ? `<div class="cert-res">بمعدل <b dir="ltr">${ce.score}%</b> — تقدير <b>${certGrade(ce.score)}</b></div>` : ""}
     <div class="cert-foot">
       <div class="cert-f">تاريخ الإصدار<b>${dt}</b></div>
       ${certSeal(ce.score)}
       <div class="cert-f">الرقم التسلسلي<b class="mono" dir="ltr">${esc(ce.serial)}</b></div>
     </div>
-    <div class="cert-ver">للتحقق من صحة الشهادة<span dir="ltr">${esc(url.replace(/^https?:\/\//, ""))}</span></div>
+    <div class="cert-ver">للتحقق من صحة الشهادة: <span dir="ltr">${esc(url.replace(/^https?:\/\//, ""))}</span></div>
   </div></div>`;
 }
 function certView() {
