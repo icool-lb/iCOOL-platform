@@ -367,3 +367,11 @@ textarea{font:inherit;color:inherit;width:100%;padding:10px 12px;border:1.5px so
 #wz-back-find{margin-bottom:10px}
 .fd-understood .pill{direction:inherit;unicode-bidi:plaintext}
 .fc-top .pill{white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:left}
+/* PDF report sheet */
+.rp-sheet{display:flex;flex-direction:column;gap:12px;padding:4px 0 10px}
+.rp-sheet input[type=tel]{font-size:1.1rem;height:48px}
+.rp-how{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.rp-how li{background:var(--sunk);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.rp-how .btn{align-self:flex-start;min-height:44px}
+#rp-chat.dis{opacity:.55}
+.rp-sheet .field label{display:block;margin-bottom:6px}.rp-sheet .field{display:block}

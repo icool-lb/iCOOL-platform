@@ -645,6 +645,7 @@ function renderResult() {
   <section class="res">
     <div class="res-head">${ring(R.confidence || 0)}<div><div class="stat">الحالة #${CUR.id}${CUR.input ? ` · ${esc(DEVICES[CUR.input.device]?.ar || "")} ${esc(CUR.input.brand || "")} ${esc(CUR.input.model || "")}` : ""}</div><h2>${esc(R.headline || "نتيجة التشخيص")}</h2><p>${esc(R.summary || "")}</p><div class="stat">سبب درجة الثقة: ${esc(R.confidence_reason || "")}</div></div></div>
     ${pipelineHTML({ tech: "done", eng: "done", res: "done", rev: "done", fb: done ? "done" : "on" })}
+    <div class="bar"><button class="btn ghost sm" type="button" data-rp>📄 PDF على واتساب</button></div>
     ${(R.missing_info || []).length ? `<div class="msg info"><b>لرفع الثقة قِس أيضاً:</b> ${R.missing_info.map(esc).join(" · ")}</div>` : ""}
     ${(R.technician_review || []).length ? `<h3 class="sec">مراجعة احتمالاتك</h3><div class="tr-list">${R.technician_review.map((t) => { const v = VERD[t.verdict] || ["—", "mute"]; return `<div class="tr"><span class="spill ${v[1]}">${v[0]}</span><div><b>${esc(t.hypothesis)}</b><div class="stat">${esc(t.reason)}</div></div></div>`; }).join("")}</div>` : ""}
     <h3 class="sec">الأسباب المرجّحة</h3>
@@ -662,11 +663,124 @@ function renderResult() {
     ${R.archive_note ? `<div class="note"><b>أرشيف المنصة:</b> ${esc(R.archive_note)}</div>` : ""}
     ${srcs.length ? `<h3 class="sec">المصادر</h3><ol class="src">${srcs.map((s) => `<li>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a>` : esc(s.title)} <span class="stat">${esc(s.type || "")}</span></li>`).join("")}</ol>` : ""}
     <div id="fb-box"></div>
-    <div class="bar" style="margin-top:16px"><button class="btn ghost" type="button" id="new-case">+ حالة جديدة</button></div>
+    <div class="bar" style="margin-top:16px"><button class="btn wa" type="button" id="rp-open">📄 إرسال التقرير PDF على واتساب</button><button class="btn ghost" type="button" id="new-case">+ حالة جديدة</button></div>
   </section>`;
   renderStepper(); renderFeedback();
+  $("#rp-open").addEventListener("click", openReportSheet);
+  $$("[data-rp]", el).forEach((b) => b.addEventListener("click", openReportSheet));
   $("#new-case").addEventListener("click", () => { CUR = null; F.device = ""; F.brand = F.series = F.model = F.error_code = F.description = F.hypotheses = ""; F.symptoms.clear(); F.obs = {}; F.checks = []; F.hyps = []; DMODE = "find"; FQ.q = ""; FQ.P = null; renderFind(); window.scrollTo({ top: 0 }); });
   $$("[data-guide]", el).forEach((b) => b.addEventListener("click", () => openGuide(b.dataset.guide)));
+}
+/* ---------- technical PDF report + send to a WhatsApp number ---------- */
+const loadScript = (src) => new Promise((ok, no) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+const waNum = (p) => { let d = String(p || "").replace(/\D/g, ""); if (d.startsWith("00")) d = d.slice(2); if (d.startsWith("961")) return d; if (d.startsWith("0")) d = d.slice(1); return d.length <= 8 ? "961" + d : d; };
+const OBS_AR = { refrigerant: "الفريون", voltage: "الجهد V", amps: "الأمبير A", suction_bar: "ضغط السحب bar", discharge_bar: "ضغط الطرد bar", cabinet_c: "حرارة البراد °C", room_c: "حرارة الغرفة °C", ambient_c: "الحرارة الخارجية °C", return_air_c: "هواء راجع °C", supply_air_c: "هواء خارج °C", water_pressure: "ضغط الماء", program: "المرحلة", age: "عمر الجهاز", onset: "بداية العطل", unit_type: "نوع الوحدة", controller: "الكنترولر", series: "السلسلة", family_specs: "مواصفات السلسلة", checks_done: "فحوصات المعلم" };
+const RP_NUM = /(?<![\w.\-−+])(?:[+\-−±≈≤≥<>~]\s?)?\d[\d.,:/]*(?:\s?(?:[–\-…~]|to)\s?[+\-−]?\d[\d.,]*)*(?:\s?(?:°C|°F|bar\s?\(g\)|bar|psi|MΩ|kΩ|Ω|µF|μF|kW|W|mA|A|V|Hz|N·m|mm|cm|m|kg|g|K|%|L\/min|microns?|min|s|BTU))?(?![\w\u0600-\u06FF])/g;
+const escN = (s) => esc(s).replace(RP_NUM, (m) => `<span class="rp-ltr" dir="ltr">${m}</span>`);
+function reportBlocks() {
+  const R = CUR.result || {}, inp = CUR.input || {}, B = [];
+  const row = (k, v) => v ? `<tr><th>${escN(k)}</th><td>${escN(v)}</td></tr>` : "";
+  const devAr = DEVICES[inp.device] ? DEVICES[inp.device].ar : inp.device || "";
+  const syms = (inp.symptoms || []).map((k) => (SYM[inp.device] || {})[k] || k).join("، ");
+  B.push(`<div class="rp-title"><div><div class="rp-k">تقرير تشخيص فني</div><h1>${escN(R.headline || "نتيجة التشخيص")}</h1></div><div class="rp-conf"><b>${Math.round(R.confidence || 0)}%</b><span>درجة الثقة</span></div></div>`);
+  B.push(`<table class="rp-t">${row("رقم الحالة", "#" + CUR.id)}${row("التاريخ", new Date().toLocaleDateString("en-GB"))}${row("الجهاز", devAr)}${row("الشركة / الموديل", [inp.brand, inp.model].filter(Boolean).join(" · "))}${row("كود العطل", inp.error_code)}${row("الأعراض", syms)}${row("وصف المعلم", inp.description)}${row("احتمالات المعلم", inp.hypotheses)}</table>`);
+  const obs = Object.entries(inp.observations || {}).filter(([k, v]) => v && OBS_AR[k]);
+  if (obs.length) B.push(`<h2>القياسات والملاحظات</h2><table class="rp-t">${obs.map(([k, v]) => row(OBS_AR[k], v)).join("")}</table>`);
+  if (R.summary) B.push(`<h2>الخلاصة</h2><p>${escN(R.summary)}</p>${R.confidence_reason ? `<p class="rp-m">سبب درجة الثقة: ${escN(R.confidence_reason)}</p>` : ""}`);
+  if ((R.causes || []).length) { B.push(`<h2>الأسباب المرجّحة</h2>`); R.causes.forEach((c) => B.push(`<div class="rp-cause"><div class="rp-ch"><b>${escN(c.cause)}</b><span>${Math.round(c.probability || 0)}%</span></div><div class="rp-bar"><i style="width:${Math.max(3, Math.min(100, c.probability || 0))}%"></i></div>${c.why ? `<p class="rp-m">${escN(c.why)}</p>` : ""}${(c.evidence || []).length ? c.evidence.map((e) => `<div class="rp-li">${escN(e)}</div>`).join("") : ""}</div>`)); }
+  if ((R.technician_review || []).length) B.push(`<h2>مراجعة احتمالات المعلم</h2><table class="rp-t">${R.technician_review.map((t) => `<tr><th>${escN((VERD[t.verdict] || ["—"])[0])}</th><td><b>${escN(t.hypothesis)}</b><br><span class="rp-m">${escN(t.reason || "")}</span></td></tr>`).join("")}</table>`);
+  if ((R.safety || []).length) B.push(`<div class="rp-safe"><b>السلامة</b>${R.safety.map((s) => `<div class="rp-li">${escN(s)}</div>`).join("")}</div>`);
+  const steps = R.steps || [];
+  if (steps.length) { B.push(`<h2>خطوات الفحص ونتائجها</h2>`); steps.forEach((s0, i) => { const s = stepView(s0), lg = (CUR.log || [])[i] || null; const st = !lg ? ["لم تُنفّذ", "na"] : lg.r === "ok" ? ["سليم", "ok"] : lg.r === "fail" ? ["غير سليم", "bad"] : ["تخطّي", "na"];
+    B.push(`<div class="rp-step"><div class="rp-sh"><span class="rp-n">${i + 1}</span><b>${escN(s.title)}</b><span class="rp-st ${st[1]}">${st[0]}</span></div>${s.action ? `<p>${escN(s.action)}</p>` : ""}${lg && lg.v ? `<p><b>القراءة:</b> <span dir="ltr">${escN(lg.v)} ${escN(s.m ? s.m.unit : "")}</span></p>` : ""}${s.expected ? `<p class="rp-m">السليم: ${escN(s.expected)}</p>` : ""}${lg && lg.r === "fail" && s.fail ? `<p class="rp-m">عند عدم السلامة: ${escN(s.fail)}</p>` : ""}</div>`); }); }
+  if ((R.parts || []).length) B.push(`<h2>القطع المحتملة</h2><table class="rp-t">${R.parts.map((p) => row(p.name, p.note || "—")).join("")}</table>`);
+  const rt = R.refrigerant_targets; if (rt && (rt.values || []).length) B.push(`<h2>الفريون والضغوط المناسبة ${rt.refrigerant ? `(${escN(rt.refrigerant)})` : ""}</h2><table class="rp-t">${rt.values.map((v) => row(v.label, v.value)).join("")}</table>${rt.notes ? `<p class="rp-m">${escN(rt.notes)}</p>` : ""}`);
+  if (CUR.status && CUR.status !== "open") B.push(`<h2>نتيجة التصليح</h2><table class="rp-t">${row("الحالة", CUR.status === "resolved" ? "تم الإصلاح" : "لم يُحل")}${row("السبب الفعلي", CUR.actual_cause)}</table>`);
+  if ((R.sources || []).length) B.push(`<h2>المصادر</h2><div class="rp-src">${R.sources.slice(0, 10).map((s, k) => `<div class="rp-li n" data-n="${k + 1}.">${escN(s.title || s.url)}${s.url ? `<br><span dir="ltr">${esc(s.url)}</span>` : ""}</div>`).join("")}</div>`);
+  B.push(`<p class="rp-m rp-note">هذا التقرير صادر عن منصة iCOOL Service Pro كمساعدة فنية للمعلم، والقرار النهائي للفني بعد القياس على الجهاز.</p>`);
+  return B;
+}
+const RP_CSS = `.rp-page{width:794px;height:1123px;box-sizing:border-box;padding:36px 44px 56px;background:#fff;color:#14222f;font-family:"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif;font-size:13px;line-height:1.65;direction:rtl;position:relative;overflow:hidden}
+.rp-head{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #0066A7;padding-bottom:10px;margin-bottom:14px}.rp-head img{height:52px}
+.rp-co{text-align:left;direction:ltr;font-size:11px;color:#5b6977;line-height:1.5}.rp-co b{color:#14222f;font-size:13px}.rp-co i{display:block;color:#F1471E;font-style:normal;font-weight:700;letter-spacing:2px}
+.rp-wm{position:absolute;top:36%;left:22%;width:55%;opacity:.07;transform:rotate(22deg);pointer-events:none}
+.rp-foot{position:absolute;bottom:20px;left:44px;right:44px;border-top:1px solid #d6dee7;padding-top:6px;display:flex;justify-content:space-between;font-size:10px;color:#5b6977;direction:ltr}
+.rp-body h1{margin:4px 0 0;font-size:20px;color:#0066A7;line-height:1.4}.rp-body h2{font-size:15px;color:#0066A7;margin:14px 0 6px;border-bottom:1px solid #d6dee7;padding-bottom:3px}
+.rp-title{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}.rp-k{color:#F1471E;font-weight:700;font-size:12px}
+.rp-conf{flex:none;text-align:center;border:2px solid #0066A7;border-radius:12px;padding:6px 12px}.rp-conf b{display:block;font-size:22px;color:#0066A7}.rp-conf span{font-size:10px;color:#5b6977}
+.rp-t{width:100%;border-collapse:collapse;margin:8px 0}.rp-t th,.rp-t td{border:1px solid #d6dee7;padding:5px 8px;vertical-align:top;text-align:right}.rp-t th{background:#f6f9fc;width:28%;font-weight:700}
+.rp-m{color:#5b6977;font-size:12px;margin:2px 0}.rp-body p{margin:4px 0}.rp-body ul,.rp-body ol{margin:4px 0;padding-right:20px}
+.rp-cause{border:1px solid #d6dee7;border-radius:8px;padding:8px 10px;margin:6px 0}.rp-ch{display:flex;justify-content:space-between}.rp-ch span{color:#F1471E;font-weight:700}
+.rp-bar{height:6px;background:#eef3f8;border-radius:6px;margin:4px 0}.rp-bar i{display:block;height:100%;background:#0066A7;border-radius:6px}
+.rp-safe{background:#fdf1ee;border:1px solid #F1471E;border-radius:8px;padding:8px 10px;margin:10px 0}.rp-safe b{color:#c2321b}
+.rp-step{border-bottom:1px dashed #d6dee7;padding:6px 0}.rp-sh{display:flex;gap:8px;align-items:center}.rp-n{flex:none;width:22px;height:22px;border-radius:50%;background:#e1eef8;color:#0066A7;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:11px}
+.rp-st{margin-right:auto;font-size:11px;border-radius:99px;padding:1px 8px;font-weight:700}.rp-st.ok{background:#e1f3e8;color:#17804a}.rp-st.bad{background:#fbe7e3;color:#c2321b}.rp-st.na{background:#eef3f8;color:#5b6977}
+.rp-src{font-size:11px}.rp-src span[dir=ltr]{color:#5b6977;word-break:break-all}.rp-li{position:relative;padding-right:16px;margin:2px 0}.rp-li::before{content:"•";position:absolute;right:2px;top:0;color:#0066A7;font-weight:700}.rp-li.n{padding-right:22px}.rp-li.n::before{content:attr(data-n);font-size:11px}.rp-ltr{unicode-bidi:isolate;display:inline-block}.rp-note{margin-top:14px}`;
+async function makeReportPDF(onStep) {
+  onStep && onStep("تحميل أدوات الـ PDF…");
+  await Promise.all([loadScript("vendor/html2canvas.min.js"), loadScript("vendor/jspdf.umd.min.js")]);
+  const logo = (document.querySelector('img[src^="data:image/png"]') || {}).src || "";
+  const host = document.createElement("div"); host.setAttribute("aria-hidden", "true");
+  host.style.cssText = "position:fixed;left:-10000px;top:0;z-index:-1";
+  host.innerHTML = `<style>${RP_CSS}</style>`; document.body.appendChild(host);
+  const newPage = () => { const p = document.createElement("div"); p.className = "rp-page";
+    p.innerHTML = `${logo ? `<img class="rp-wm" src="${logo}" alt="">` : ""}<div class="rp-head">${logo ? `<img src="${logo}" alt="iCOOL">` : "<b>iCOOL</b>"}<div class="rp-co"><b>iCOOL Trading &amp; Contracting</b><i>HVAC • SOLAR • MEP</i>ELECTROMECHANICAL SERVICES<br>Tel/WhatsApp: +961 3 715 512 · info.icool.lb@gmail.com</div></div><div class="rp-body"></div><div class="rp-foot"><span>iCOOL Trading &amp; Contracting — COOL YOUR LIFE</span><span class="rp-pn"></span></div>`;
+    host.appendChild(p); return p; };
+  try {
+    await (document.fonts ? document.fonts.ready : Promise.resolve());
+    const pages = [newPage()]; const limit = () => 1123 - 56 - 8;
+    for (const html of reportBlocks()) {
+      let p = pages[pages.length - 1], body = p.querySelector(".rp-body");
+      const t = document.createElement("div"); t.innerHTML = html;
+      const nodes = [...t.childNodes]; nodes.forEach((n) => body.appendChild(n));
+      if (body.offsetTop + body.scrollHeight > limit() && body.childNodes.length > nodes.length) { nodes.forEach((n) => n.remove()); p = newPage(); pages.push(p); body = p.querySelector(".rp-body"); nodes.forEach((n) => body.appendChild(n)); }
+    }
+    pages.forEach((p, i) => { p.querySelector(".rp-pn").textContent = `Case #${CUR.id} · ${i + 1}/${pages.length}`; });
+    const { jsPDF } = window.jspdf; const pdf = new jsPDF({ unit: "pt", format: "a4", compress: true });
+    for (let i = 0; i < pages.length; i++) {
+      onStep && onStep(`تجهيز الصفحة ${i + 1} من ${pages.length}…`);
+      const c = await window.html2canvas(pages[i], { scale: 2, backgroundColor: "#ffffff", logging: false, useCORS: true });
+      if (i) pdf.addPage();
+      pdf.addImage(c.toDataURL("image/jpeg", 0.86), "JPEG", 0, 0, 595.28, 841.89);
+    }
+    return pdf.output("blob");
+  } finally { host.remove(); }
+}
+function openReportSheet() {
+  if (!CUR || !CUR.result) return;
+  let nums = []; try { nums = JSON.parse(localStorage.getItem("icool_wa") || "[]"); } catch (e) {}
+  const inp = CUR.input || {}, R = CUR.result || {};
+  const intro = `مرحباً، هذا تقرير تشخيص iCOOL للحالة #${CUR.id}${inp.brand || inp.device ? ` (${[DEVICES[inp.device] ? DEVICES[inp.device].ar : "", inp.brand, inp.model].filter(Boolean).join(" ")})` : ""}: ${R.headline || ""}. أرسل لك ملف الـ PDF الآن.`;
+  I().setSheet(`<div class="sheet-head"><h2 class="t">إرسال التقرير PDF على واتساب</h2><button class="x" type="button" data-close aria-label="إغلاق">×</button></div>
+    <div class="rp-sheet">
+      <div class="field"><label for="rp-num">رقم الواتساب</label><input id="rp-num" type="tel" dir="ltr" inputmode="tel" autocomplete="tel" placeholder="03 123 456" value="${esc(nums[0] || "")}"></div>
+      ${nums.length ? `<div class="chips">${nums.map((n) => `<button type="button" class="chip" data-rpn="${esc(n)}" dir="ltr">${esc(n)}</button>`).join("")}</div>` : ""}
+      <div class="msg bad" id="rp-err" hidden></div>
+      <ol class="rp-how">
+        <li><b>افتح المحادثة مع الرقم</b><span class="stat">يفتح واتساب على الرقم برسالة قصيرة جاهزة. اضغط إرسال ثم ارجع إلى هنا.</span><a class="btn sm" id="rp-chat" href="#" target="_blank" rel="noopener">١. افتح محادثة الرقم</a></li>
+        <li><b>أرسل ملف الـ PDF</b><span class="stat">اختر واتساب من قائمة المشاركة، وستجد المحادثة نفسها في أعلى القائمة.</span><button class="btn warn sm" type="button" id="rp-share" disabled>جارِ تجهيز الـ PDF…</button></li>
+      </ol>
+      <div class="bar"><button class="btn ghost sm" type="button" id="rp-dl" disabled>حفظ الـ PDF فقط</button><span class="stat" id="rp-st"></span></div>
+    </div>`);
+  const ni = $("#rp-num"), err = $("#rp-err"), chat = $("#rp-chat");
+  const valid = () => { const d = waNum(ni.value); return d.length >= 10 && d.length <= 15 ? d : ""; };
+  const remember = () => { const v = ni.value.trim(); if (!v) return; nums = [v, ...nums.filter((x) => x !== v)].slice(0, 5); try { localStorage.setItem("icool_wa", JSON.stringify(nums)); } catch (e) {} };
+  const upd = () => { const d = valid(); chat.href = d ? `https://wa.me/${d}?text=${encodeURIComponent(intro)}` : "#"; chat.classList.toggle("dis", !d); };
+  ni.addEventListener("input", upd); upd();
+  $$("[data-rpn]").forEach((b) => b.addEventListener("click", () => { ni.value = b.dataset.rpn; upd(); }));
+  chat.addEventListener("click", (e) => { if (!valid()) { e.preventDefault(); err.textContent = "اكتب رقم واتساب صحيحاً، مثل 03 123 456 أو ‎+961 3 123 456."; err.hidden = false; ni.focus(); return; } err.hidden = true; remember(); });
+  let file = null; const name = `iCOOL-diagnosis-${CUR.id}.pdf`;
+  makeReportPDF((t) => { const s = $("#rp-st"); if (s) s.textContent = t; }).then((blob) => {
+    file = new File([blob], name, { type: "application/pdf" });
+    const sh = $("#rp-share"), dl = $("#rp-dl"), st = $("#rp-st"); if (!sh) return;
+    const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+    sh.disabled = false; sh.textContent = canShare ? "٢. شارك ملف الـ PDF" : "٢. نزّل الـ PDF ثم أرسله"; dl.disabled = false; st.textContent = `جاهز · ${Math.max(1, Math.round(blob.size / 1024))} KB`;
+    const download = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); };
+    sh.addEventListener("click", async () => { remember();
+      if (canShare) { try { await navigator.share({ files: [file], title: name, text: intro.replace("أرسل لك ملف الـ PDF الآن.", "") }); } catch (e) { if (e && e.name !== "AbortError") download(); } }
+      else { download(); st.textContent = "تم تنزيل الملف. أرفقه في محادثة واتساب التي فتحتها."; } });
+    dl.addEventListener("click", download);
+  }).catch(() => { const s = $("#rp-st"); if (s) s.textContent = "تعذّر تجهيز الـ PDF. تحقّق من الإنترنت وحاول مجدداً."; const sh = $("#rp-share"); if (sh) sh.textContent = "تعذّر التجهيز"; });
 }
 function checklist(k, items) {
   return `<div class="checks">${items.map((t, i) => `<label class="chk"><input type="checkbox" id="ck-${k}-${i}"><span>${esc(typeof t === "string" ? t : t.text_ar || "")}${t && t.expected_ar ? `<small class="stat"> — ${esc(t.expected_ar)}</small>` : ""}</span></label>`).join("")}</div>`;
